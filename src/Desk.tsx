@@ -257,7 +257,7 @@ export function Gate() {
   const { events, roster, now } = useApp()
   const slots = events.flatMap((e) =>
     e.rounds
-      .filter((r) => r.mode === 'In person' && e.status === 'Live' && !r.closed)
+      .filter((r) => ['In person', 'Hybrid'].includes(r.mode) && e.status === 'Live' && !r.closed)
       .map((r) => ({ ...r, title: e.title })),
   )
   const [id, choose] = useState(0)

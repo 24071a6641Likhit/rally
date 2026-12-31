@@ -24,6 +24,8 @@ The reports retain their original filenames and citation markers. Some markers r
 
 ## Academic reference
 
+The [competition microsite specification](specifications/competition-microsite-specification.md) covers event URLs, the fixed template, organizer options and the competition lifecycle. See [the implementation notes](../README.md#competition-pages-and-organizer-workspace) for demo limitations.
+
 The [attendance, timetable and event platform specification](specifications/IIT_Hyderabad_Attendance_Timetable_and_Event_Platform_Spec_2026_27.docx) covers calendars, enrollment, event duties and possible approval workflows. Verify local policies before a campus pilot. The proposed approval workflow differs from Rally's current read-only instructor view.
 
 ## Public copies

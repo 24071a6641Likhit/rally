@@ -1,16 +1,10 @@
 import { useState } from 'react'
 import {
   ArrowRight,
-  Bookmark,
   CalendarDays,
-  Check,
-  ChevronLeft,
   ChevronRight,
   Clock3,
   MapPin,
-  Search,
-  SlidersHorizontal,
-  Sparkles,
   Users,
   Orbit,
   Trophy,
@@ -18,41 +12,11 @@ import {
   Code2,
   Palette,
   Camera,
-  Plus,
-  TriangleAlert,
-  X,
 } from 'lucide-react'
-import {
-  date,
-  size,
-  time,
-  span,
-  fields,
-  categories,
-  range,
-  instant,
-  roll,
-  useApp,
-  type Event,
-  type Row,
-} from './model'
+import { date, size, span, fields, range, instant, roll, useApp, type Event } from './model'
 import { Block, Passes, Clashes, Badge } from './Workflow'
 import Art from './Art'
 
-function Save({ event: e }: { event: Event }) {
-  const { saved, save } = useApp()
-  const active = saved.includes(e.id)
-  return (
-    <button
-      className={'icon save ' + (active ? 'active' : '')}
-      aria-pressed={active}
-      aria-label={'Save ' + e.title}
-      onClick={() => save(e.id)}
-    >
-      <Bookmark fill={active ? 'currentColor' : 'none'} />
-    </button>
-  )
-}
 function Club({ event: e }: { event: Event }) {
   const Icon =
     (
@@ -73,235 +37,6 @@ function Club({ event: e }: { event: Event }) {
     </span>
   )
 }
-function Hero() {
-  const { events, open } = useApp()
-  const featured = [1, 6, 5]
-    .map((id) => events.find((e) => e.id === id))
-    .filter((e): e is Event => !!e && e.status === 'Live')
-  const [index, goto] = useState(0)
-  const e = featured[index % featured.length]
-  if (!e) return null
-  return (
-    <section className={'hero ' + e.art} aria-label="Featured events">
-      <Art art={e.art} />
-      <div className="heroText">
-        <div className="row featured">
-          <Sparkles /> Featured event
-        </div>
-        <h1>{e.title}</h1>
-        <Club event={e} />
-        <div className="row heroFacts">
-          <span>
-            <CalendarDays />
-            {date(e.day)} · {time(e.start)}
-          </span>
-          <span>
-            <MapPin />
-            {e.venue}
-          </span>
-        </div>
-        <button className="btn white" onClick={() => open(e.id)}>
-          View event <ArrowRight />
-        </button>
-      </div>
-      {featured.length > 1 && (
-        <div className="row carousel">
-          <div className="dots">
-            {featured.map((f, i) => (
-              <button
-                key={f.id}
-                aria-label={'Show ' + f.title}
-                className={e.id === f.id ? 'current' : ''}
-                onClick={() => goto(i)}
-              />
-            ))}
-          </div>
-          <button
-            className="icon"
-            aria-label="Previous event"
-            onClick={() => goto((index - 1 + featured.length) % featured.length)}
-          >
-            <ChevronLeft />
-          </button>
-          <button
-            className="icon"
-            aria-label="Next event"
-            onClick={() => goto((index + 1) % featured.length)}
-          >
-            <ChevronRight />
-          </button>
-        </div>
-      )}
-    </section>
-  )
-}
-function Card({ event: e }: { event: Event }) {
-  const { open, roster } = useApp()
-  const mine = roster.find((r) => r.event === e.id)
-  return (
-    <article className="card">
-      <div className="cover">
-        <Art art={e.art} />
-        <Save event={e} />
-      </div>
-      <div className="cardbody">
-        <Club event={e} />
-        <h3>
-          <button className="stretch" onClick={() => open(e.id)}>
-            {e.title}
-          </button>
-        </h3>
-        <div className="fact">
-          <CalendarDays />
-          {date(e.day)} · {time(e.start)}
-        </div>
-        <div className="fact">
-          <MapPin />
-          {e.venue}
-        </div>
-        <div className="row apart foot">
-          <span className="row">
-            <Users />
-            {size(e)}
-          </span>
-          <Badge
-            text={
-              !e.available && !mine
-                ? 'Closed'
-                : mine
-                  ? mine.ready
-                    ? 'Registered'
-                    : 'Forming'
-                  : e.taken === e.capacity
-                    ? 'Full'
-                    : 'Open'
-            }
-          />
-        </div>
-      </div>
-    </article>
-  )
-}
-export function Discover({ onlySaved }: { onlySaved: boolean }) {
-  const { events, saved } = useApp()
-  const [search, find] = useState('')
-  const [filter, select] = useState('All events')
-  const [format, mode] = useState('Any format')
-  const [on, when] = useState('')
-  const [available, toggle] = useState(false)
-  const [panel, expand] = useState(false)
-  const count = Number(format !== 'Any format') + Number(!!on) + Number(available)
-  const filtered = events.filter(
-    (e) =>
-      (onlySaved ? saved.includes(e.id) : e.status === 'Live') &&
-      (filter === 'All events' || e.category === filter) &&
-      (!on || e.day === on) &&
-      (!available || (e.taken < e.capacity && e.available)) &&
-      (format === 'Any format' || (e.maximum > 1 ? 'Teams' : 'Individual') === format) &&
-      [e.title, e.club, e.venue, e.category]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
-  )
-  if (!onlySaved && !count && !search && filter === 'All events') {
-    // Avoid duplicating the lead story in the first row while keeping it searchable.
-    filtered.sort((a, b) => Number(a.id === 1) - Number(b.id === 1))
-  }
-  const reset = () => {
-    find('')
-    when('')
-    mode('Any format')
-    select('All events')
-    toggle(false)
-  }
-  return (
-    <>
-      {!onlySaved && <Hero />}
-      <section className="explore">
-        <div className="row apart sectionHead">
-          <h2>{onlySaved ? 'Saved events' : 'Explore events'}</h2>
-          <div className="row controls">
-            <label className="search">
-              <Search />
-              <input
-                type="search"
-                aria-label="Search events or clubs"
-                placeholder="Search events or clubs"
-                value={search}
-                onChange={(ev) => find(ev.target.value)}
-              />
-            </label>
-            <button
-              className={'btn secondary ' + (panel || count ? 'selected' : '')}
-              onClick={() => expand(!panel)}
-              aria-expanded={panel}
-            >
-              <SlidersHorizontal />
-              Filters{count ? ' (' + count + ')' : ''}
-            </button>
-          </div>
-        </div>
-        <div className="row chips">
-          {['All events', ...categories].map((item) => (
-            <button key={item} aria-pressed={filter === item} onClick={() => select(item)}>
-              {item === 'Workshop' ? 'Workshops' : item}
-            </button>
-          ))}
-        </div>
-        {panel && (
-          <div className="box row wraprow filter">
-            <label>
-              Registration
-              <select value={format} onChange={(ev) => mode(ev.target.value)}>
-                {['Any format', 'Teams', 'Individual'].map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Event date
-              <input type="date" value={on} onChange={(ev) => when(ev.target.value)} />
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={available}
-                onChange={(ev) => toggle(ev.target.checked)}
-              />{' '}
-              Places available
-            </label>
-            <button className="link" onClick={reset}>
-              Reset filters
-            </button>
-            <button aria-label="Close filters" className="icon ghost" onClick={() => expand(false)}>
-              <X />
-            </button>
-          </div>
-        )}
-        <div className="grid">
-          {filtered.map((e) => (
-            <Card event={e} key={e.id} />
-          ))}
-        </div>
-        {filtered.length === 0 && (
-          <div className="empty">
-            {onlySaved && !saved.length ? (
-              'Tap a bookmark to save an event here.'
-            ) : (
-              <>
-                No matching events.{' '}
-                <button className="link" onClick={reset}>
-                  Clear filters
-                </button>
-              </>
-            )}
-          </div>
-        )}
-      </section>
-    </>
-  )
-}
-
 export function EventFacts({ event: e }: { event: Event }) {
   return (
     <div className="stack">
@@ -462,8 +197,8 @@ function Join({ event: e }: { event: Event }) {
   )
 }
 
-export function EventDetail({ event: e }: { event: Event }) {
-  const { actor, roster, teams, accounts, invites, send, busy, dismiss } = useApp()
+export function EventDetail({ event: e, close }: { event: Event; close: () => void }) {
+  const { actor, roster, teams, accounts, invites, send, busy } = useApp()
   const r = roster.find((r) => r.event === e.id)
   const t = teams.find((t) => t.id === r?.team)
   const [confirm, set] = useState(false)
@@ -481,6 +216,22 @@ export function EventDetail({ event: e }: { event: Event }) {
           </div>
           {!r.ready && (
             <p className="notice warn">Your team needs {e.minimum} members to unlock passes.</p>
+          )}
+          {e.certificate && (
+            <div className="certificate stack">
+              <div className="eyebrow">Rally · {e.club}</div>
+              <h3>Certificate of participation</h3>
+              <strong>{actor.name}</strong>
+              <p>
+                {e.title} · {date(e.day, true)}
+              </p>
+              <a href={'/verify/' + r.id + '/' + e.certificate} target="_blank" rel="noreferrer">
+                Verify demo certificate · {e.certificate}
+              </a>
+              <button className="btn" onClick={() => window.print()}>
+                Print or save as PDF
+              </button>
+            </div>
           )}
           <Passes event={e} />
           {t && (
@@ -537,7 +288,7 @@ export function EventDetail({ event: e }: { event: Event }) {
               )}
             </div>
           )}
-          <EventFacts event={e} />
+
           {e.status === 'Live' &&
             !r.places.some((p) => p.scan) &&
             (confirm ? (
@@ -546,7 +297,7 @@ export function EventDetail({ event: e }: { event: Event }) {
                   className="btn danger"
                   disabled={busy}
                   onClick={async () => {
-                    if (await send('leave', { event: e.id }, 'Registration withdrawn')) dismiss()
+                    if (await send('leave', { event: e.id }, 'Registration withdrawn')) close()
                   }}
                 >
                   Confirm withdrawal
@@ -563,11 +314,6 @@ export function EventDetail({ event: e }: { event: Event }) {
         </>
       ) : (
         <>
-          <div className="largecover">
-            <Art art={e.art} />
-            <Save event={e} />
-          </div>
-          <EventFacts event={e} />
           {!e.available ? (
             <p className="notice">Registration is closed.</p>
           ) : (
@@ -620,7 +366,7 @@ export function MyEvents() {
           <button key={e.id} className="box row apart listing" onClick={() => open(e.id)}>
             <div className="row">
               <div className="tile">
-                <Art art={e.art} />
+                <Art art={e.art} image={e.site.thumbnail || e.site.banner} />
               </div>
               <div>
                 <h3>{e.title}</h3>

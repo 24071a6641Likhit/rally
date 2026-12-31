@@ -1,11 +1,52 @@
 import { createContext, useContext } from 'react'
+import type { schema } from '../shared/site'
+import type { z } from 'zod'
+export type Site = z.infer<typeof schema>
+export type Project = {
+  id: number
+  round: number
+  title: string
+  summary: string
+  repo: string
+  video: string
+  file: string
+  locked: boolean
+  marks?: number[]
+  feedback?: string
+  approved: number
+  score: number | null
+  reviews: number
+  student: string
+}
 export type Person = {
   id: string
   name: string
-  role: 'Student' | 'Reviewer' | 'Organizer' | 'Instructor' | 'Verifier'
+  role: 'Student' | 'Reviewer' | 'Organizer' | 'Instructor' | 'Verifier' | 'Judge' | 'Staff'
   club: string
 }
 export type Event = {
+  site: Site
+  assignment?: string
+  revision: number
+  participants: number
+  directory: { name: string; size: number }[]
+  applications: { name: string; student: string; answers: string[]; state: string }[]
+  application?: string
+  certificate?: string
+  scheduled?: { due: string; message: string; audience: string }[]
+  posts: {
+    id: number
+    kind: string
+    message: string
+    name: string
+    created: string
+    parent: number | null
+  }[]
+  projects: Project[]
+  results: { title: string; score: number; round: number }[]
+  gallery: { title: string; summary: string; round: number }[]
+  released?: string
+  audit: { detail: string; created: string }[]
   id: number
   title: string
   club: string
@@ -58,6 +99,7 @@ export type Slot = {
 type Window = { id: number; begins: string; ends: string }
 export type Hit = Window & { title: string; event: number }
 export type Round = Window & {
+  instructions?: string
   event: number
   label: string
   venue: string

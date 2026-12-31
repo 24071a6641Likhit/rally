@@ -1,34 +1,5 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
-.contextbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  color: #676b7b;
-  font-weight: 550;
-  font-size: 13px;
-  margin: -9px 0 16px;
-}
-.contextbar span,
-.contextbar button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.contextbar i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #13ac78;
-}
-.contextbar button {
-  font-weight: 650;
-  color: var(--primary);
-}
-.contextbar svg {
-  width: 14px;
-}
 .staff {
   --primary: #11675d;
   --border: #dfe4e5;
@@ -60,7 +31,7 @@
 .staff .box,
 .sheet {
   border: 1px solid var(--border);
-  border-radius: 15px;
+
   background: white;
   box-shadow: 0 3px 10px #16383704;
 }
@@ -148,7 +119,7 @@
 }
 .staff .guide {
   padding: 13px 16px;
-  border-radius: 10px;
+
   font-size: 13px;
   line-height: 1.55;
   background: #f0f5f6;
@@ -185,7 +156,7 @@
 .evidenceDetail {
   background: #fafbfc;
   border: 1px solid #e9eeef;
-  border-radius: 12px;
+
   padding: 16px;
   display: grid;
   gap: 16px;
@@ -209,7 +180,7 @@ button.rosterline:hover {
 .camera {
   width: 100%;
   max-height: 280px;
-  border-radius: 12px;
+
   background: #103133;
 }
 .pass {
@@ -218,20 +189,19 @@ button.rosterline:hover {
   align-items: center;
   justify-content: space-between;
   color: white;
-  background: linear-gradient(120deg, #1c1848, #4732bc);
-  border-radius: 16px;
+  background: #203b33;
+
   padding: 22px;
   gap: 14px;
 }
 .pass img {
   width: 142px;
   height: 142px;
-  border-radius: 10px;
 }
 .pass small,
 .pass p,
 .pass .link {
-  color: #dcd9ff;
+  color: #d8e3d9;
   font-size: 13px;
 }
 .pass h3 {
@@ -262,7 +232,7 @@ button.line:hover {
   background: var(--tint);
 }
 .line > div {
-  border-left: 3px solid #654be9;
+  border-left: 3px solid #617668;
   padding-left: 15px;
 }
 div.line > div {
@@ -283,7 +253,6 @@ div.line > div {
   color: #44545e;
 }
 .staff .btn {
-  border-radius: 9px;
 }
 .staff .row.wraprow {
   row-gap: 10px;

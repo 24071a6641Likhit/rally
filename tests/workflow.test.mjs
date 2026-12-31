@@ -192,6 +192,7 @@ test('overnight session carries original arrival into next date', (t) => {
   const { doAs, see } = scenario(t)
   const { event } = doAs('club', 'create', {
     ...see('club').events[0],
+    site: { ...see('club').events[0].site, slug: 'night' },
     minimum: 1,
     maximum: 1,
     title: 'Night',
@@ -208,4 +209,167 @@ test('overnight session carries original arrival into next date', (t) => {
   const source = see('faculty').classes.at(-1).students[0].sources[0]
   assert.equal(source.arrival, '2027-01-08T16:20')
   assert.equal(source.ends, '2027-01-09T11:20')
+})
+
+function competition(t) {
+  const a = scenario(t)
+  const base = a.see('club').events.find((e) => e.id === 1)
+  const proposal = {
+    ...base,
+    title: 'Launch day',
+    minimum: 1,
+    maximum: 1,
+    day: '2027-01-08',
+    endDay: '2027-01-08',
+    start: '16:00',
+    end: '19:00',
+    deadline: '2027-01-08T17:00',
+    site: {
+      ...base.site,
+      slug: 'launch-day',
+      visibility: 'Invite only',
+      audience: ['anika'],
+      questions: [{ name: 'Why?', kind: 'Text', options: '', required: true }],
+      review: true,
+      submissions: true,
+      submitBy: '2027-01-08T18:00',
+      judges: ['judge'],
+      leaderboard: true,
+      gallery: true,
+      requireRepo: true,
+    },
+  }
+  const { event } = a.doAs('club', 'create', proposal)
+  const view = (id) => a.see(id).events.find((e) => e.id === event)
+  return { ...a, proposal, event, view }
+}
+test('drafts and restricted events stay isolated and slug collisions fail atomically', (t) => {
+  const { doAs, see, event, proposal, view } = competition(t)
+  assert.equal(view('anika'), undefined)
+  assert.throws(() => doAs('music', 'create', proposal), /URL is taken/)
+  assert.throws(() =>
+    doAs('club', 'create', { ...proposal, site: { ...proposal.site, slug: 'invalid/link' } }),
+  )
+  const draft = doAs('club', 'draft', {
+    ...proposal,
+    event: undefined,
+    draft: true,
+    description: '',
+    contact: '',
+    site: { ...proposal.site, slug: 'second-draft' },
+  })
+  assert.ok(!see('office').events.some((e) => e.id === draft.event))
+  assert.throws(() => doAs('music', 'revise', { ...proposal, event: draft.event }))
+  doAs('office', 'publish', { event, status: 'Live' })
+  assert.equal(view('dev'), undefined)
+  assert.throws(() => doAs('dev', 'apply', { event, answers: ['no'] }))
+  assert.deepEqual(view('anika').site.audience, [])
+  assert.throws(() => doAs('anika', 'join', { event, mode: 'solo' }), /application/)
+  assert.throws(() => doAs('anika', 'apply', { event, answers: [''] }), /Required/)
+  doAs('anika', 'apply', { event, answers: ['A private answer'] })
+  assert.throws(() => doAs('music', 'decide', { event, student: 'anika', approve: true }))
+  assert.equal(view('club').applications[0].answers[0], 'A private answer')
+  assert.equal(view('anika').applications.length, 0)
+  doAs('club', 'decide', { event, student: 'anika', approve: true })
+  doAs('anika', 'join', { event, mode: 'solo' })
+  assert.equal(view('anika').participants, 1)
+  assert.throws(() => doAs('club', 'revise', { ...proposal, event, capacity: 0 }))
+})
+test('only assigned judges can score and published summaries exclude files, links and feedback', (t) => {
+  const { doAs, event, view } = competition(t)
+  doAs('office', 'publish', { event, status: 'Live' })
+  doAs('anika', 'apply', { event, answers: ['yes'] })
+  doAs('club', 'decide', { event, student: 'anika', approve: true })
+  doAs('anika', 'join', { event, mode: 'solo' })
+  const round = view('anika').rounds[0].id
+  const payload = {
+    event,
+    round,
+    title: 'Field notes',
+    summary: 'A project',
+    repo: 'https://example.org/private',
+    video: '',
+    file: '',
+  }
+  assert.throws(() => doAs('anika', 'submit', { ...payload, repo: 'javascript:alert(1)' }))
+  doAs('anika', 'submit', payload)
+  assert.equal(view('judge2'), undefined)
+  const project = view('judge').projects[0].id
+  const marks = { event, project, marks: [90, 80], feedback: 'private review' }
+  assert.throws(() => doAs('judge2', 'grade', marks))
+  doAs('judge', 'grade', marks)
+  assert.equal(view('club').projects[0].score, 86)
+  assert.equal(view('anika').projects[0].score, undefined)
+  assert.equal(view('anika').results.length, 0)
+  doAs('club', 'curate', { event, project, approve: true })
+  assert.throws(() => doAs('club', 'release', { event }))
+  doAs('office', 'advance', { now: '2027-01-08T18:00' })
+  doAs('club', 'release', { event })
+  assert.deepEqual(view('anika').results, [{ title: 'Field notes', score: 86, round }])
+  assert.deepEqual(view('anika').gallery, [{ title: 'Field notes', summary: 'A project', round }])
+  assert.throws(() => doAs('judge', 'grade', marks))
+})
+
+test('scheduled updates respect the clock and staff messages stay private', (t) => {
+  const { doAs, see } = arrival(t)
+  const due = '2027-01-08T16:40'
+  doAs('club', 'announce', { title: 'Weather', message: 'Rain plan', due, audience: 'Public' })
+  doAs('club', 'announce', { message: 'Gate briefing', audience: 'Staff' })
+  assert.ok(see('isha').notices.some((n) => n.message === 'Gate briefing'))
+  assert.ok(!see('anika').notices.some((n) => n.message === 'Gate briefing'))
+  const posts = () => see('arjun').events.find((e) => e.id === 1).posts
+  assert.equal(posts().length, 0)
+  assert.equal(see('club').events[0].scheduled.length, 1)
+  doAs('office', 'advance', { now: due })
+  assert.equal(posts().length, 1)
+  assert.equal(posts()[0].message, 'Weather · Rain plan')
+  assert.equal(see('club').events[0].scheduled.length, 0)
+})
+test('published changes keep links stable and verified arrival certificates respond to revocation', (t) => {
+  const { doAs, see, scan } = arrival(t)
+  const e = see('club').events[0]
+  const change = {
+    ...e,
+    deadline: '2027-01-08T19:00',
+    endDay: e.day,
+    site: { ...e.site, certificates: 'Verified arrival' },
+  }
+  assert.throws(
+    () => doAs('club', 'revise', { ...change, site: { ...change.site, slug: 'renamed' } }),
+    /permanent/,
+  )
+  doAs('club', 'revise', change)
+  assert.throws(() => doAs('club', 'revise', change), /changed/)
+  assert.equal(see('anika').events[0].deadline, change.deadline)
+  doAs('gate', 'scan', scan)
+  assert.equal(see('anika').events[0].certificate, undefined)
+  doAs('office', 'advance', { now: '2027-01-08T16:35' })
+  doAs('club', 'end', { round: 1 })
+  assert.match(see('anika').events[0].certificate, /^[a-f0-9]{24}$/)
+  doAs('club', 'revoke', { scan: 2, reason: 'Incorrect student' })
+  assert.equal(see('anika').events[0].certificate, undefined)
+})
+
+test('delegated staff rights are isolated by event and by operation', (t) => {
+  const { doAs, see } = arrival(t)
+  const e = see('club').events[0]
+  doAs('club', 'revise', {
+    ...e,
+    endDay: e.day,
+    deadline: '2027-01-08T19:00',
+    site: { ...e.site, staff: { teja: 'Coordinator', alex: 'Editor', mina: 'Mentor' } },
+  })
+  const revision = see('alex').events[0].revision
+  assert.equal(see('teja').events.length, 1)
+  assert.ok(see('teja').roster.length > 0)
+  assert.equal(see('alex').roster.length, 0)
+  assert.equal(see('mina').roster.length, 0)
+  assert.deepEqual(see('anika').events[0].site.staff, {})
+  doAs('alex', 'editContent', { description: 'New introduction', tagline: 'Hello', revision })
+  assert.equal(see('anika').events[0].description, 'New introduction')
+  doAs('mina', 'post', { message: 'Happy to help.' })
+  doAs('teja', 'announce', { message: 'Check in at the desk.' })
+  assert.throws(() => doAs('alex', 'announce', { message: 'Unauthorized' }))
+  assert.throws(() => doAs('teja', 'announce', { event: 6, message: 'Wrong event' }))
+  assert.throws(() => doAs('teja', 'cancel', { reason: 'Not authorized' }))
 })

@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto'
+import { deliver } from './sites.mjs'
 import { z } from 'zod'
+import { schema } from '../shared/site.js'
+import { site, saveConfig, extra, perform, registrationGuard, permitted } from './sites.mjs'
 import {
   Problem,
   check,
@@ -14,7 +17,7 @@ import {
   reconcileChoices,
 } from './attendance.mjs'
 export { Problem }
-const mode = z.enum(['In person', 'Live online', 'Asynchronous'])
+const mode = z.enum(['In person', 'Live online', 'Asynchronous', 'Hybrid'])
 const moment = z.iso.datetime({ local: true, precision: -1 }).refine((t) => t.length === 16)
 
 const required = (max = 500) => z.string().trim().min(1).max(max)
@@ -36,11 +39,22 @@ const eventForm = z.object({
   minimum: id.max(8),
   maximum: id.max(8),
   venue: required(90),
-  description: required(1200),
-  rules: text,
+  description: required(9000),
+  rules: z.string().trim().max(9000).default(''),
+  site: schema.optional(),
+  draft: z.boolean().default(false),
+  revision: id.optional(),
   contact: z.email().max(140),
 })
 const schemas = {
+  ...extra,
+  draft: eventForm.extend({
+    event: id.optional(),
+    draft: z.literal(true),
+    venue: z.string().max(90),
+    description: z.string().max(9000),
+    contact: z.string().max(140),
+  }),
   create: eventForm,
   revise: eventForm.extend({ event: id }),
   publish: z.object({ event: id, status: z.enum(['Live', 'Changes', 'Rejected']), reason: text }),
@@ -86,6 +100,7 @@ const schemas = {
   addRound: z.object({
     event: id,
     label: required(60),
+    instructions: text,
     begins: moment,
     ends: moment,
     mode,
@@ -94,11 +109,18 @@ const schemas = {
   shortlist: z.object({ event: id, round: id, registrations: z.array(id).min(1), expires: moment }),
   move: z.object({ event: id, round: id, begins: moment, ends: moment, expires: moment }),
   choose: z.object({ event: id, place: id, accept: z.boolean(), release: z.array(id).default([]) }),
-  announce: z.object({ event: id, message: required() }),
+  announce: z.object({
+    event: id,
+    message: required(),
+    title: text,
+    due: z.union([moment, z.literal('')]).default(''),
+    audience: z.enum(['Public', 'Roster', 'Staff', 'Participants']).default('Roster'),
+  }),
   read: z.object({ id }),
 }
 export function mutate(store, actor, body) {
   const response = apply(store, actor, body)
+  deliver(store)
   for (const p of reconcileChoices(store)) {
     const student = store.one('SELECT * FROM people WHERE id=?', p.student)
     apply(store, student, { action: 'leave', event: p.event }, true)
@@ -119,8 +141,18 @@ function apply(store, actor, body, expired = false) {
   if (event) check(e, 'Event not found.', 404)
   const slot = event && one('SELECT * FROM rounds WHERE event=? AND primaryRound=1', event)
   const round = b.round && one('SELECT * FROM rounds WHERE event=? AND id=?', event, b.round)
-  if (b.round) check(round && !round.closed, 'Session unavailable.', 409)
+  if (b.round) check(round && (!round.closed || action === 'submit'), 'Session unavailable.', 409)
   const owns = () => {
+    if (
+      actor.role === 'Staff' &&
+      ['Live', 'Ended'].includes(e.status) &&
+      ['decide', 'moderate', 'duty', 'addRound', 'shortlist', 'move', 'announce', 'end'].includes(
+        action,
+      )
+    ) {
+      check(site(store, event).cfg.staff[who] === 'Coordinator')
+      return
+    }
     role('Organizer')
     check(e.owner === who)
   }
@@ -160,10 +192,23 @@ function apply(store, actor, body, expired = false) {
     )
   const registrationOpen = () =>
     check(slot && !slot.closed && now < (e.deadline || slot.ends), 'Registration has closed.', 409)
+  if (Object.hasOwn(extra, action))
+    return perform(store, actor, e, b, {
+      live,
+      role,
+      owns,
+      registrationOpen,
+      myRow,
+      notify,
+      broadcast,
+      log,
+      action,
+    })
   switch (action) {
     case 'read':
       run('UPDATE notices SET seen=1 WHERE id=? AND recipient=?', b.id, who)
       return
+    case 'draft':
     case 'create':
     case 'revise': {
       role('Organizer')
@@ -171,7 +216,8 @@ function apply(store, actor, body, expired = false) {
       check(b.day + 'T' + b.start < b.endDay + 'T' + b.end, 'End must be after the start.', 400)
       b.deadline ||= b.endDay + 'T' + b.end
       check(
-        now < b.deadline && b.deadline <= b.endDay + 'T' + b.end,
+        (b.draft || e?.status === 'Live' || now < b.deadline) &&
+          b.deadline <= b.endDay + 'T' + b.end,
         'Choose a future deadline by the end of the session.',
         400,
       )
@@ -195,7 +241,7 @@ function apply(store, actor, body, expired = false) {
         'contact',
       ]
       const values = fields.map((f) => b[f])
-      if (action === 'create') {
+      if (action === 'create' || (action === 'draft' && !event)) {
         event = run(
           `INSERT INTO events(owner,club,status,${fields.join(',')}) VALUES(?,?,'Pending',${fields.map(() => '?')})`,
           who,
@@ -204,7 +250,37 @@ function apply(store, actor, body, expired = false) {
         )
       } else {
         owns()
-        check(e.status === 'Changes', 'This proposal cannot be revised now.', 409)
+        if (e.status === 'Live') {
+          check(b.site && !b.draft, 'Use published event settings.', 400)
+          check(
+            b.day === e.day &&
+              b.start === e.start &&
+              b.end === e.end &&
+              b.endDay === (e.endDay || e.day) &&
+              b.mode === e.mode &&
+              b.venue === e.venue,
+            'Use round operations to move a published session.',
+            409,
+          )
+          check(
+            b.minimum === e.minimum &&
+              b.maximum === e.maximum &&
+              b.capacity >= one('SELECT count(*) n FROM roster WHERE event=?', event).n,
+            'Keep existing team limits and registered places.',
+            409,
+          )
+          saveConfig(store, e, b, true, notify)
+          run(
+            'UPDATE events SET ' + fields.map((f) => f + '=?').join(',') + ' WHERE id=?',
+            ...values,
+            event,
+          )
+          run('UPDATE rounds SET label=? WHERE id=?', b.site.mainLabel, slot.id)
+          log('Published changes · ' + b.title + ' · deadline ' + b.deadline)
+          broadcast('Event details updated. Review the rules and schedule for ' + b.title + '.')
+          return { event }
+        }
+        check(['Draft', 'Changes'].includes(e.status), 'This proposal cannot be revised now.', 409)
         run(
           `UPDATE events SET status='Pending', reason='',${fields.map((f) => f + '=?')} WHERE id=?`,
           ...values,
@@ -220,6 +296,14 @@ function apply(store, actor, body, expired = false) {
         b.endDay + 'T' + b.end,
         b.mode,
       )
+      saveConfig(store, { id: event }, b, false, () => {})
+      if (b.site)
+        run('UPDATE rounds SET label=? WHERE event=? AND primaryRound=1', b.site.mainLabel, event)
+      if (b.draft) {
+        run("UPDATE events SET status='Draft' WHERE id=?", event)
+        log('Saved event draft')
+        return { event }
+      }
       log('Submitted for event approval')
       notify('office', 'New event proposal for review.')
       return { event }
@@ -229,6 +313,11 @@ function apply(store, actor, body, expired = false) {
       check(e.status === 'Pending', 'Proposal already handled.', 409)
       check(b.status === 'Live' || b.reason, 'Add a reason.', 400)
       run('UPDATE events SET status=?,reason=? WHERE id=?', b.status, b.reason, event)
+      if (b.status === 'Live') {
+        const cfg = site(store, event).cfg
+        if (cfg.visibility !== 'Public')
+          for (const user of cfg.audience) notify(user, 'You have access to ' + e.title + '.')
+      }
       notify(e.owner, 'Event review · ' + b.status + ' ' + b.reason)
       log('Event review · ' + b.status + ' ' + b.reason)
       return
@@ -236,6 +325,7 @@ function apply(store, actor, body, expired = false) {
       role('Student')
       live()
       check(!myRow(), 'You already have a place in this event.', 409)
+      registrationGuard(store, e, who)
       registrationOpen()
       enforce(store, who, { ...slot, id: 0 })
       capacity()
@@ -304,6 +394,15 @@ function apply(store, actor, body, expired = false) {
     case 'leave': {
       live()
       const r = enrolled()
+      check(
+        !one(
+          'SELECT id FROM projects WHERE event=? AND entrant=?',
+          event,
+          r.team ? 'team-' + r.team : 'person-' + r.id,
+        ),
+        'A submission locks this registration.',
+        409,
+      )
       check(!locked(r), 'Check-in history locks this registration.', 409)
       const rest = all('SELECT * FROM roster WHERE team=? AND student<>? ORDER BY id', r.team, who)
       check(
@@ -364,6 +463,11 @@ function apply(store, actor, body, expired = false) {
     }
     case 'invite': {
       live()
+      check(
+        permitted(store, e, b.student, site(store, event).cfg),
+        'This person cannot access the event.',
+        409,
+      )
       registrationOpen()
       const r = enrolled()
       check(r.team === b.team && one('SELECT id FROM teams WHERE id=? AND captain=?', b.team, who))
@@ -467,18 +571,24 @@ function apply(store, actor, body, expired = false) {
       owns()
       live()
       check(
+        !one('SELECT id FROM rounds WHERE event=? AND label=?', event, b.label),
+        'Choose a unique round name.',
+        409,
+      )
+      check(
         b.begins >= slot.ends && b.begins > now && b.ends > b.begins,
         'Choose a later round after the first session.',
         400,
       )
       run(
-        'INSERT INTO rounds(event,label,venue,begins,ends,mode,primaryRound) VALUES(?,?,?,?,?,?,0)',
+        'INSERT INTO rounds(event,label,venue,begins,ends,mode,primaryRound,instructions) VALUES(?,?,?,?,?,?,0,?)',
         event,
         b.label,
         b.venue,
         b.begins,
         b.ends,
         b.mode,
+        b.instructions,
       )
       broadcast('New session · ' + b.label + ' · ' + b.begins)
       log('Added ' + b.label)
@@ -617,7 +727,20 @@ function apply(store, actor, body, expired = false) {
     case 'announce':
       owns()
       check(['Live', 'Ended'].includes(e.status))
-      broadcast(b.message)
+      check(!b.due || b.due >= now, 'Choose a future time or leave it blank.', 400)
+      check(
+        b.audience !== 'Public' || site(store, event).cfg.updates,
+        'Enable Updates before posting publicly.',
+        409,
+      )
+      run(
+        'INSERT INTO outbox(event,author,message,due,audience) VALUES(?,?,?,?,?)',
+        event,
+        who,
+        (b.title ? b.title + ' · ' : '') + b.message,
+        b.due || now,
+        b.audience,
+      )
       log('Announcement · ' + b.message)
       return
   }

@@ -2,7 +2,7 @@ import { io } from 'socket.io-client'
 import { motion, MotionConfig } from 'motion/react'
 import { Gate, Faculty, CalendarAdmin } from './Desk'
 import { instant } from './model'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Bell,
@@ -17,12 +17,17 @@ import {
   Clock3,
 } from 'lucide-react'
 import { Context, initials, stamp, useApp, type State } from './model'
-import { Discover, EventDetail, MyEvents, Timetable } from './Student'
-import { Organizer, ClubDetail, Proposal, Review } from './Staff'
-import '@fontsource-variable/dm-sans'
-import '@fontsource-variable/space-grotesk'
+import { MyEvents, Timetable } from './Student'
+import { Discover, Microsite } from './Microsite'
+const Studio = lazy(() => import('./Studio').then((m) => ({ default: m.Studio })))
+const JudgeDesk = lazy(() => import('./Studio').then((m) => ({ default: m.JudgeDesk })))
+const StaffDesk = lazy(() => import('./Studio').then((m) => ({ default: m.StaffDesk })))
+import { Organizer, Review } from './Staff'
 import './style.css'
 import './hybrid.css'
+import '@fontsource-variable/inter'
+import '@fontsource/ibm-plex-mono/500.css'
+import './editorial.css'
 
 const icons: Record<string, ReactNode> = {
   Discover: <Compass />,
@@ -36,6 +41,8 @@ const pages = {
   Reviewer: ['Proposals', 'Academic calendar'],
   Verifier: ['Check-in desk'],
   Instructor: ['My classes'],
+  Judge: ['Assignments'],
+  Staff: ['Event staff'],
 }
 function Modal({ title, children }: { title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -74,29 +81,31 @@ function Accounts() {
       <p>
         Switch demo accounts to follow the same event. All people and records here are fictional.
       </p>
-      {['Student', 'Verifier', 'Instructor', 'Organizer', 'Reviewer'].map((role) => (
-        <div key={role}>
-          <h4>{role}</h4>
-          <div className="accountlist">
-            {accounts
-              .filter((p) => p.role === role)
-              .map((p) => (
-                <button
-                  key={p.id}
-                  className={'box row ' + (p.id === actor.id ? 'selected' : '')}
-                  onClick={() => switchUser(p.id)}
-                >
-                  <b className="avatar">{initials(p.name)}</b>
-                  <span>
-                    {p.name}
-                    {p.club && <small>{p.club}</small>}
-                  </span>
-                  {p.id === actor.id && <Check />}
-                </button>
-              ))}
+      {['Student', 'Verifier', 'Instructor', 'Organizer', 'Reviewer', 'Judge', 'Staff'].map(
+        (role) => (
+          <div key={role}>
+            <h4>{role}</h4>
+            <div className="accountlist">
+              {accounts
+                .filter((p) => p.role === role)
+                .map((p) => (
+                  <button
+                    key={p.id}
+                    className={'box row ' + (p.id === actor.id ? 'selected' : '')}
+                    onClick={() => switchUser(p.id)}
+                  >
+                    <b className="avatar">{initials(p.name)}</b>
+                    <span>
+                      {p.name}
+                      {p.club && <small>{p.club}</small>}
+                    </span>
+                    {p.id === actor.id && <Check />}
+                  </button>
+                ))}
+            </div>
           </div>
-        </div>
-      ))}
+        ),
+      )}
     </div>
   )
 }
@@ -139,8 +148,16 @@ function Inbox() {
 function App() {
   const [synced, sync] = useState('')
   const [state, set] = useState<State>()
-  const [view, setView] = useState('')
-  const [pane, show] = useState<string | number>('')
+  const [path, setPath] = useState(location.pathname + location.search)
+  useEffect(() => {
+    const back = () => {
+      show('')
+      setPath(location.pathname + location.search)
+    }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
+  const [pane, show] = useState<string>('')
   const [busy, working] = useState(false)
   const [error, setError] = useState('')
   const [toast, flash] = useState('')
@@ -159,17 +176,26 @@ function App() {
   }
   useEffect(() => {
     const abort = new AbortController()
+    let seenVersion = ''
     store(JSON.parse(localStorage.getItem('saved-' + actor) || '[]'))
     async function load() {
       const version = ++serial.current
       try {
         const res = await fetch('/api/state', {
-          headers: { 'x-demo-actor': actor },
+          headers: { 'x-demo-actor': actor, 'x-rally-version': seenVersion },
           signal: abort.signal,
         })
         if (!res.ok) throw Error()
+        if (res.status === 204) {
+          if (!abort.signal.aborted && version === serial.current) {
+            sync(new Date().toLocaleTimeString('en-IN'))
+            setError((last) => (last.startsWith('Cannot reach Rally') ? '' : last))
+          }
+          return
+        }
         const data = await res.json()
         if (!abort.signal.aborted && version === serial.current) {
+          seenVersion = res.headers.get('x-rally-version') || ''
           set(data)
           sync(new Date().toLocaleTimeString('en-IN'))
           setError((last) => (last.startsWith('Cannot reach Rally') ? '' : last))
@@ -223,15 +249,32 @@ function App() {
   if (!state) return <main>{error || 'Opening Rally…'}</main>
   const me = state.actor,
     nav = pages[me.role],
-    page = view || nav[0]
+    query = new URLSearchParams(location.search),
+    view = query.get('view') || '',
+    page = nav.includes(view) ? view : nav[0]
+  const route = location.pathname.split('/'),
+    managing = route[1] === 'manage' && me.role === 'Organizer',
+    detail = route[1] === 'events' || managing
+  const event = detail
+    ? state.events.find((e) => (managing ? String(e.id) === route[2] : e.site.slug === route[2]))
+    : undefined
+  function go(dest: string) {
+    if (location.pathname + location.search !== dest) history.pushState(null, '', dest)
+    setPath(dest)
+    dismiss()
+    window.scrollTo(0, 0)
+  }
+  function open(id: number) {
+    const e = state!.events.find((e) => e.id === id)
+    if (e) go(me.role === 'Organizer' ? '/manage/' + id : '/events/' + e.site.slug)
+  }
+  document.title = (event?.title || page) + ' · Rally'
   function dismiss() {
     show('')
     setError('')
   }
   function navigate(p: string) {
-    setView(p)
-    dismiss()
-    window.scrollTo(0, 0)
+    go(p && p !== nav[0] ? '/?view=' + encodeURIComponent(p) : '/')
   }
   function switchUser(user: string) {
     if (busy) return
@@ -247,7 +290,7 @@ function App() {
     localStorage.setItem('saved-' + actor, JSON.stringify(next))
     message(next.includes(id) ? 'Saved to your events' : 'Removed from saved events')
   }
-  const e = state.events.find((e) => e.id === pane)
+
   const info = (error || toast) && (
     <div className={'toast ' + (error ? 'bad' : '')} role="status">
       {error || toast}
@@ -262,7 +305,7 @@ function App() {
         busy,
         send,
         dismiss,
-        open: show,
+        open,
         navigate,
         save,
         saved,
@@ -281,7 +324,7 @@ function App() {
                 {nav.map((p) => (
                   <button
                     key={p}
-                    aria-current={page === p ? 'page' : undefined}
+                    aria-current={!detail && page === p ? 'page' : undefined}
                     onClick={() => navigate(p)}
                   >
                     {icons[p]}
@@ -313,59 +356,67 @@ function App() {
               </div>
             </div>
           </header>
-          <motion.main
-            initial={{ opacity: 0, y: 5 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
-            className="wrap"
-            key={actor + page}
-          >
-            <div className="contextbar">
-              <span>
-                <i /> Demo · {instant(state.now)} IST
-              </span>
-              <button onClick={() => show('Demo accounts')}>
-                Switch role <ChevronDown />
-              </button>
-            </div>
-            {page === 'Discover' || page === 'Saved' ? (
-              <Discover onlySaved={page === 'Saved'} />
-            ) : page === 'My events' ? (
-              <MyEvents />
-            ) : page === 'My schedule' ? (
-              <Timetable />
-            ) : page === 'Club events' ? (
-              <Organizer />
-            ) : page === 'New event' ? (
-              <Proposal />
-            ) : page === 'Check-in desk' ? (
-              <Gate />
-            ) : page === 'My classes' ? (
-              <Faculty />
-            ) : page === 'Academic calendar' ? (
-              <CalendarAdmin />
-            ) : (
-              <Review />
-            )}
-          </motion.main>
+          <Suspense fallback={<main className="wrap">Opening workspace…</main>}>
+            <motion.main
+              initial={{ opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
+              className="wrap"
+              key={actor + path}
+            >
+              {detail ? (
+                event ? (
+                  managing ? (
+                    <Studio event={event} />
+                  ) : (
+                    <Microsite event={event} preview={me.role !== 'Student'} />
+                  )
+                ) : (
+                  <div className="empty">
+                    <h2>Event unavailable</h2>
+                    <p>This link may be private or unpublished for this account.</p>
+                    <button className="btn" onClick={() => navigate('')}>
+                      Return home
+                    </button>
+                  </div>
+                )
+              ) : page === 'Event staff' ? (
+                <StaffDesk />
+              ) : page === 'Assignments' ? (
+                <JudgeDesk />
+              ) : page === 'Discover' || page === 'Saved' ? (
+                <Discover onlySaved={page === 'Saved'} />
+              ) : page === 'My events' ? (
+                <MyEvents />
+              ) : page === 'My schedule' ? (
+                <Timetable />
+              ) : page === 'Club events' ? (
+                <Organizer />
+              ) : page === 'New event' ? (
+                <Studio />
+              ) : page === 'Check-in desk' ? (
+                <Gate />
+              ) : page === 'My classes' ? (
+                <Faculty />
+              ) : page === 'Academic calendar' ? (
+                <CalendarAdmin />
+              ) : (
+                <Review />
+              )}
+            </motion.main>
+          </Suspense>
           <footer className="wrap row apart">
-            <span>Rally campus demo · All times IST</span>
+            <span>Rally / Campus demo · {instant(state.now)} IST</span>
             <button className="link" onClick={() => show('Demo accounts')}>
               <UserRound /> Switch demo account
             </button>
           </footer>
           {pane ? (
-            <Modal title={e ? e.title : String(pane)} key={pane}>
+            <Modal title={pane} key={pane}>
               {pane === 'Notifications' ? (
                 <Inbox />
               ) : pane === 'Demo accounts' ? (
                 <Accounts />
-              ) : e ? (
-                me.role === 'Organizer' ? (
-                  <ClubDetail event={e} />
-                ) : (
-                  <EventDetail event={e} />
-                )
               ) : null}
               {info}
             </Modal>

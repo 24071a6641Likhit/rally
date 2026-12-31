@@ -93,7 +93,7 @@ export function checkIn(db, actor, e, b) {
   check(
     p &&
       actor.id !== p.student &&
-      p.mode === 'In person' &&
+      ['In person', 'Hybrid'].includes(p.mode) &&
       p.status === 'Confirmed' &&
       eligible(db, p),
     'No eligible pass for this session.',

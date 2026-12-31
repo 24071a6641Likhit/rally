@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { ChevronRight, Plus, Send, Check, X } from 'lucide-react'
-import { date, span, range, instant, roll, fields, categories, useApp, type Event } from './model'
+import { useState } from 'react'
+import { ChevronRight, Plus } from 'lucide-react'
+import { date, range, instant, roll, fields, useApp, type Event } from './model'
 import Art from './Art'
 import { EventFacts } from './Student'
 import { Badge } from './Workflow'
@@ -21,7 +21,7 @@ export function Organizer() {
           <button className="box row apart listing" key={e.id} onClick={() => open(e.id)}>
             <div className="row">
               <div className="tile">
-                <Art art={e.art} />
+                <Art art={e.art} image={e.site.thumbnail || e.site.banner} />
               </div>
               <div>
                 <h3>{e.title}</h3>
@@ -42,186 +42,6 @@ export function Organizer() {
     </section>
   )
 }
-export function Proposal({ event: e }: { event?: Event }) {
-  const { actor, busy, send, navigate } = useApp()
-  const [art, choose] = useState(e?.art || 'light')
-  const [team, format] = useState((e?.maximum ?? 1) > 1)
-  async function submit(ev: FormEvent<HTMLFormElement>) {
-    ev.preventDefault()
-    const f = fields(ev.currentTarget)
-    const ok = await send(
-      e ? 'revise' : 'create',
-      {
-        ...f,
-        endDay: f.endDay || f.day,
-        deadline: f.deadline || undefined,
-        art,
-        event: e?.id,
-        capacity: Number(f.capacity),
-        minimum: team ? Number(f.minimum) : 1,
-        maximum: team ? Number(f.maximum) : 1,
-      },
-      'Proposal submitted for approval',
-    )
-    if (ok) navigate('Club events')
-  }
-  return (
-    <form className="stack proposal" onSubmit={submit}>
-      <h2>{e ? 'Revise proposal' : 'Create an event'}</h2>
-      <p>{actor.club} · Your event will appear in Discover once approved.</p>
-      <div className="box stack">
-        <h3>Event listing</h3>
-        <label>
-          Event name
-          <input
-            required
-            name="title"
-            maxLength={60}
-            defaultValue={e?.title}
-            placeholder="e.g. Midnight star walk"
-          />
-        </label>
-        <label>
-          Category
-          <select name="category" defaultValue={e?.category}>
-            {categories.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-        <label>Cover design</label>
-        <div className="covers">
-          {['light', 'ink', 'orbit', 'cosmos'].map((k) => (
-            <button
-              type="button"
-              aria-label={k + ' artwork'}
-              aria-pressed={art === k}
-              key={k}
-              onClick={() => choose(k)}
-            >
-              <Art art={k} />
-            </button>
-          ))}
-        </div>
-        <label>
-          Description
-          <textarea
-            name="description"
-            required
-            maxLength={1200}
-            defaultValue={e?.description}
-            placeholder="What will students do? Who can join?"
-          />
-        </label>
-        <label>
-          Rules and requirements
-          <textarea name="rules" maxLength={500} defaultValue={e?.rules} />
-        </label>
-        <label>
-          Club contact email
-          <input
-            name="contact"
-            type="email"
-            required
-            defaultValue={e?.contact || 'astronomy@example.org'}
-          />
-        </label>
-      </div>
-      <div className="box stack">
-        <h3>Time and place</h3>
-        <div className="pair">
-          <label>
-            Event date
-            <input type="date" name="day" required defaultValue={e?.day} />
-          </label>
-          <label>
-            Venue
-            <input name="venue" maxLength={90} required defaultValue={e?.venue} />
-          </label>
-          <label>
-            Start (IST)
-            <input name="start" type="time" required defaultValue={e?.start} />
-          </label>
-          <label>
-            End (IST)
-            <input name="end" type="time" required defaultValue={e?.end} />
-          </label>
-          <label>
-            End date if overnight
-            <input type="date" name="endDay" defaultValue={e?.endDay} />
-          </label>
-          <label>
-            Mode
-            <select name="mode" defaultValue={e?.mode}>
-              <option>In person</option>
-              <option>Live online</option>
-              <option>Asynchronous</option>
-            </select>
-          </label>
-        </div>
-      </div>
-      <div className="box stack">
-        <label>
-          Registration deadline (IST)
-          <input type="datetime-local" name="deadline" required defaultValue={e?.deadline} />
-        </label>
-        <h3>Registration</h3>
-        <div className="pair">
-          <label>
-            Capacity including volunteers
-            <input
-              type="number"
-              name="capacity"
-              min={1}
-              max={5000}
-              required
-              defaultValue={e?.capacity || 50}
-            />
-          </label>
-          <label>
-            Format
-            <select
-              value={team ? 'team' : 'solo'}
-              onChange={(ev) => format(ev.target.value === 'team')}
-            >
-              <option value="solo">Individual</option>
-              <option value="team">Teams</option>
-            </select>
-          </label>
-          {team && (
-            <>
-              <label>
-                Minimum team size
-                <input
-                  name="minimum"
-                  type="number"
-                  min={1}
-                  max={8}
-                  defaultValue={e?.minimum || 2}
-                  required
-                />
-              </label>
-              <label>
-                Maximum team size
-                <input
-                  name="maximum"
-                  type="number"
-                  min={2}
-                  max={8}
-                  defaultValue={Math.max(e?.maximum || 4, 2)}
-                  required
-                />
-              </label>
-            </>
-          )}
-        </div>
-      </div>
-      <button className="btn" disabled={busy}>
-        Submit for review <Send />
-      </button>
-    </form>
-  )
-}
 export function ClubDetail({ event: e }: { event: Event }) {
   const { roster, teams, accounts, send, busy } = useApp()
 
@@ -230,16 +50,8 @@ export function ClubDetail({ event: e }: { event: Event }) {
   const row = people.find((r) => r.student === student)
   const live = e.status === 'Live'
 
-  if (e.status === 'Changes')
-    return (
-      <>
-        <p className="notice warn">{e.reason}</p>
-        <Proposal event={e} />
-      </>
-    )
   return (
     <div className="stack">
-      <EventFacts event={e} />
       {e.reason && <p className="notice">{e.reason}</p>}
       {(live || e.status === 'Ended') && (
         <>
@@ -250,24 +62,40 @@ export function ClubDetail({ event: e }: { event: Event }) {
               onSubmit={async (ev) => {
                 ev.preventDefault()
                 const f = ev.currentTarget
-                if (
-                  await send(
-                    'announce',
-                    { event: e.id, ...fields(f) },
-                    'Announcement sent to the roster',
-                  )
-                )
+                if (await send('announce', { event: e.id, ...fields(f) }, 'Announcement saved'))
                   f.reset()
               }}
             >
               <label>
-                In-app message to {people.length} people
+                Title
+                <input name="title" maxLength={100} />
+              </label>
+              <label>
+                Recipients
+                <select name="audience">
+                  <option value="Roster">Entire roster ({people.length})</option>
+                  <option value="Participants">Participants only</option>
+                  <option value="Staff">Volunteers, organizers and performers</option>
+                  {e.site.updates && <option value="Public">Public Updates tab and roster</option>}
+                </select>
+              </label>
+              <label>
+                Publish at (IST) · leave blank for now
+                <input name="due" type="datetime-local" />
+              </label>
+              <label>
+                Message
                 <textarea name="message" required maxLength={500} />
               </label>
-              <button className="btn" disabled={busy || !people.length}>
-                Send announcement
+              <button className="btn" disabled={busy}>
+                Send or schedule
               </button>
             </form>
+            {e.scheduled?.map((p, i) => (
+              <p key={i}>
+                Scheduled · {instant(p.due)} · {p.audience} · {p.message}
+              </p>
+            ))}
           </details>
           {live && (
             <details className="box">
@@ -356,6 +184,10 @@ export function ClubDetail({ event: e }: { event: Event }) {
                   <input required name="label" />
                 </label>
                 <label>
+                  Round instructions
+                  <textarea name="instructions" maxLength={500} />
+                </label>
+                <label>
                   Venue
                   <input name="venue" required />
                 </label>
@@ -364,6 +196,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
                   <select name="mode">
                     <option>In person</option>
                     <option>Live online</option>
+                    <option>Hybrid</option>
                     <option>Asynchronous</option>
                   </select>
                 </label>
@@ -511,7 +344,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
                           <small>
                             Arrival · {instant(p.scan.arrival)} · {p.scan.method}
                           </small>
-                          {!p.scan.revoked && (
+                          {!e.assignment && !p.scan.revoked && (
                             <details>
                               <summary>Correct this arrival</summary>
                               <form
@@ -536,7 +369,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
                             </details>
                           )}
                         </>
-                      ) : p.canScan ? (
+                      ) : !e.assignment && p.canScan ? (
                         <details>
                           <summary>Staffed check-in without QR</summary>
                           <form
@@ -571,7 +404,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
               )}
             </section>
           ))}
-          {live && (
+          {live && !e.assignment && (
             <details className="box">
               <summary>Cancel event</summary>
               <form
@@ -601,7 +434,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
   )
 }
 export function Review() {
-  const { events: waiting, send, busy } = useApp()
+  const { events: waiting, send, busy, open } = useApp()
   return (
     <section className="stack">
       <h2>Event proposals</h2>
@@ -611,6 +444,9 @@ export function Review() {
           <section key={e.id} className="box stack">
             <h3>{e.title}</h3>
             <EventFacts event={e} />
+            <button className="btn secondary" onClick={() => open(e.id)}>
+              Preview microsite
+            </button>
             <form
               className="stack"
               onSubmit={(ev) => {

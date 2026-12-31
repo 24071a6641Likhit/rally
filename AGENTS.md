@@ -16,6 +16,8 @@ Read the [decision log](docs/DECISIONS.md) for the reasoning behind the current 
 | Area | Files |
 | --- | --- |
 | Navigation, demo accounts, live refresh | `src/main.tsx`, `src/model.ts` |
+| Discovery, event pages and registration forms | `src/Microsite.tsx`, `src/editorial.css` |
+| Organizer editor, event staff and judging | `src/Studio.tsx`, `shared/site.js`, `server/sites.mjs` |
 | Discovery, teams, schedule, passes | `src/Student.tsx`, `src/Workflow.tsx` |
 | Event management, review, verification, class lists | `src/Staff.tsx`, `src/Desk.tsx` |
 | Illustrations and responsive styles | `src/Art.tsx`, `src/style.css`, `src/hybrid.css` |

@@ -54,6 +54,17 @@ The campus clock starts on **8 January 2027 at 4:20 PM IST** and stays there unt
 
 A verified arrival establishes a starting time. The app estimates overlap through the scheduled end of the event or duty, shortened by an early end. It cannot prove continuous presence. An organizer can revoke a mistaken arrival with a reason. Instructors have no approval, grading or attendance-writing controls.
 
+## Competition pages and organizer workspace
+
+Every published event has a stable URL such as [Cosmic Quest](http://127.0.0.1:4173/events/cosmic-quest). Copy a link with **Share**. The registration sidebar opens team entry, applications, passes and project submissions. Deadlines and countdowns use the shared demo clock.
+
+1. Switch to **Mira Das** and select **New event**. Give the event a name and save a draft. Reopen it from **Club events**. The editor includes image and PDF uploads, organizer branding, formatted descriptions, registration questions, rounds, awards, scoring, optional tabs and access settings.
+2. Select **Preview** to inspect the actual template. **Submit for review** sends the proposal to **Ravi Shah**. Approve it from **Proposals**, then switch to a student to open it from discovery. Private events appear through authorized links and inbox invitations.
+3. On a live event, use **Participants** for approvals and CSV export. **Run event** manages shifts, shortlists, session changes and announcements. The Updates tab only shows announcements explicitly addressed to the public. **Access & tabs** enables discussions, participation certificates and event-specific staff assignments.
+4. For a submission demo, register Anika on the Pixel Pushers team in **Build Sprint** before advancing the clock. As Ravi, advance to 10:30 AM IST on 9 January. As Anika, submit the team's project and an example repository URL. Switch to **Aditi Sen** to score it. **Mohan Jain** can approve the gallery summary under **Entries & results**. After 6 PM IST, he can release rankings and gallery summaries. Project attachments, review notes and repository links remain private.
+
+The [microsite specification](docs/specifications/competition-microsite-specification.md) describes the wider product. This demo uses free entry, a fixed IST calendar, one shared submission window per event and event-wide judge assignments. It does not process payments or provide custom domains. Demo certificates are verifiable only against the issuing local database. Uploads are stored in SQLite and are intended for fictional demo content only. Use small images and PDFs up to 2 MB each, with about 6 MB combined for event content.
+
 ## Other workflows
 
 - **Clubs** propose an event with a title, illustration, description, category, venue, participation mode, dates, times, deadline, capacity, team sizes, rules and contact. Reviewers can publish, request changes or reject proposals.
@@ -63,7 +74,7 @@ A verified arrival establishes a starting time. The app estimates overlap throug
 
 ## Implementation and limits
 
-React, TypeScript, Vite, Tailwind CSS, custom CSS and Motion power the UI. The illustrations are SVGs in [Art.tsx](src/Art.tsx). Express runs on Node.js with Zod request validation and SQLite transactions. [Actions](server/actions.mjs) handle registration and schedule changes. [Attendance](server/attendance.mjs) handles session-specific signed codes, verification and class matching. [Queries](server/read.mjs) build role-specific views.
+React, TypeScript, Vite, Tailwind CSS, custom CSS and Motion power the UI. The [event template](src/Microsite.tsx) and [organizer workspace](src/Studio.tsx) use a [shared schema](shared/site.js). Express runs on Node.js with Zod request validation and SQLite transactions. [Actions](server/actions.mjs) handle registration and schedule changes. [Competition workflows](server/sites.mjs) manage access, applications, submissions, evaluations and publication. [Attendance](server/attendance.mjs) handles session-specific signed codes, verification and class matching. [Queries](server/read.mjs) build role-specific views.
 
 Socket.IO signals a change and each tab refreshes its own view. Polling provides a fallback. The tests cover competing registrations, invitation conflicts, rescheduling, QR encoding and decoding, supervised entry, duplicate scans, overnight sessions and class corrections.
 
@@ -75,4 +86,4 @@ The [reference library](docs/README.md) contains the original challenge, ruleboo
 
 ## Credits
 
-OpenAI Codex assisted with product design, implementation, SVG illustrations, tests and documentation. The project uses Lucide icons, DM Sans and Space Grotesk via Fontsource, qrcode and jsQR. Dependencies and locked versions are listed in [package.json](package.json) and [package-lock.json](package-lock.json).
+OpenAI Codex assisted with product design, implementation, SVG illustrations, tests and documentation. The four sample photographic posters were made with OpenAI image generation. The project uses Lucide icons, Inter and IBM Plex Mono via Fontsource, react-markdown, qrcode and jsQR. Dependencies and locked versions are listed in [package.json](package.json) and [package-lock.json](package-lock.json).

@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { seed } from './seed.mjs'
+import { install } from './sites.mjs'
 
 export function openStore(file = ':memory:') {
   const db = new DatabaseSync(file)
@@ -94,5 +95,8 @@ export function openStore(file = ':memory:') {
       store.run('UPDATE events SET owner=? WHERE club=? AND owner IS NULL', id, club)
     }
   })
+  if (!store.all('PRAGMA table_info(rounds)').some((col) => col.name === 'instructions'))
+    store.db.exec("ALTER TABLE rounds ADD COLUMN instructions TEXT DEFAULT ''")
+  install(store)
   return store
 }
