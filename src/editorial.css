@@ -770,16 +770,12 @@ img.print.court:not(.custom) {
   color: var(--muted);
 }
 .factsheet {
-  border: 1px solid #bec9da;
-  background: white;
+  background: #f3f3f3;
   overflow-wrap: anywhere;
   min-width: 0;
 }
 .factsheet > :is(div, dl) {
   padding: 23px 25px;
-}
-.factsheet > * + * {
-  border-top: 1px solid var(--border);
 }
 .factsheet .eyebrow {
   color: var(--primary);
