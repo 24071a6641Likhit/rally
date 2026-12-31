@@ -1,5 +1,4 @@
 import { io } from 'socket.io-client'
-import { motion, MotionConfig } from 'motion/react'
 import { Gate, Faculty, CalendarAdmin } from './Desk'
 import { instant } from './model'
 import { useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
@@ -312,119 +311,107 @@ function App() {
         switchUser,
       }}
     >
-      <MotionConfig reducedMotion="user">
-        <div className={me.role === 'Student' ? 'campus' : 'staff'}>
-          <header>
-            <div className="wrap topbar">
-              <button className="logo" onClick={() => navigate('')}>
-                <img src="/mark.svg" alt="" />
-                Rally
-              </button>
-              <nav>
-                {nav.map((p) => (
-                  <button
-                    key={p}
-                    aria-current={!detail && page === p ? 'page' : undefined}
-                    onClick={() => navigate(p)}
-                  >
-                    {icons[p]}
-                    {p}
-                  </button>
-                ))}
-              </nav>
-              <div className="tools row">
-                <button
-                  className="icon bell ghost"
-                  onClick={() => show('Notifications')}
-                  aria-label="Notifications"
-                >
-                  <Bell />
-                  {state.notices.some((n) => !n.seen) && <i />}
-                </button>
-                <button
-                  className="row account"
-                  aria-label={'Switch demo account, ' + me.name}
-                  onClick={() => show('Demo accounts')}
-                >
-                  <b className="avatar">{initials(me.name)}</b>
-                  <span>
-                    {me.name}
-                    <small>{me.role} · Demo</small>
-                  </span>
-                  <ChevronDown />
-                </button>
-              </div>
-            </div>
-          </header>
-          <Suspense fallback={<main className="wrap">Opening workspace…</main>}>
-            <motion.main
-              initial={{ opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
-              className="wrap"
-              key={actor + path}
-            >
-              {detail ? (
-                event ? (
-                  managing ? (
-                    <Studio event={event} />
-                  ) : (
-                    <Microsite event={event} preview={me.role !== 'Student'} />
-                  )
-                ) : (
-                  <div className="empty">
-                    <h2>Event unavailable</h2>
-                    <p>This link may be private or unpublished for this account.</p>
-                    <button className="btn" onClick={() => navigate('')}>
-                      Return home
-                    </button>
-                  </div>
-                )
-              ) : page === 'Event staff' ? (
-                <StaffDesk />
-              ) : page === 'Assignments' ? (
-                <JudgeDesk />
-              ) : page === 'Discover' || page === 'Saved' ? (
-                <Discover onlySaved={page === 'Saved'} />
-              ) : page === 'My events' ? (
-                <MyEvents />
-              ) : page === 'My schedule' ? (
-                <Timetable />
-              ) : page === 'Club events' ? (
-                <Organizer />
-              ) : page === 'New event' ? (
-                <Studio />
-              ) : page === 'Check-in desk' ? (
-                <Gate />
-              ) : page === 'My classes' ? (
-                <Faculty />
-              ) : page === 'Academic calendar' ? (
-                <CalendarAdmin />
-              ) : (
-                <Review />
-              )}
-            </motion.main>
-          </Suspense>
-          <footer className="wrap row apart">
-            <span>Rally / Campus demo · {instant(state.now)} IST</span>
-            <button className="link" onClick={() => show('Demo accounts')}>
-              <UserRound /> Switch demo account
+      <div className={me.role === 'Student' ? 'campus' : 'staff'}>
+        <header>
+          <div className="wrap topbar">
+            <button className="logo" onClick={() => navigate('')}>
+              <img src="/mark.svg" alt="" />
+              Rally
             </button>
-          </footer>
-          {pane ? (
-            <Modal title={pane} key={pane}>
-              {pane === 'Notifications' ? (
-                <Inbox />
-              ) : pane === 'Demo accounts' ? (
-                <Accounts />
-              ) : null}
-              {info}
-            </Modal>
-          ) : (
-            info
-          )}
-        </div>
-      </MotionConfig>
+            <nav>
+              {nav.map((p) => (
+                <button
+                  key={p}
+                  aria-current={!detail && page === p ? 'page' : undefined}
+                  onClick={() => navigate(p)}
+                >
+                  {icons[p]}
+                  {p}
+                </button>
+              ))}
+            </nav>
+            <div className="tools row">
+              <button
+                className="icon bell ghost"
+                onClick={() => show('Notifications')}
+                aria-label="Notifications"
+              >
+                <Bell />
+                {state.notices.some((n) => !n.seen) && <i />}
+              </button>
+              <button
+                className="row account"
+                aria-label={'Switch demo account, ' + me.name}
+                onClick={() => show('Demo accounts')}
+              >
+                <b className="avatar">{initials(me.name)}</b>
+                <span>
+                  {me.name}
+                  <small>{me.role} · Demo</small>
+                </span>
+                <ChevronDown />
+              </button>
+            </div>
+          </div>
+        </header>
+        <Suspense fallback={<main className="wrap">Opening workspace…</main>}>
+          <main className="wrap" key={actor + path}>
+            {detail ? (
+              event ? (
+                managing ? (
+                  <Studio event={event} />
+                ) : (
+                  <Microsite event={event} preview={me.role !== 'Student'} />
+                )
+              ) : (
+                <div className="empty">
+                  <h2>Event unavailable</h2>
+                  <p>This link may be private or unpublished for this account.</p>
+                  <button className="btn" onClick={() => navigate('')}>
+                    Return home
+                  </button>
+                </div>
+              )
+            ) : page === 'Event staff' ? (
+              <StaffDesk />
+            ) : page === 'Assignments' ? (
+              <JudgeDesk />
+            ) : page === 'Discover' || page === 'Saved' ? (
+              <Discover onlySaved={page === 'Saved'} />
+            ) : page === 'My events' ? (
+              <MyEvents />
+            ) : page === 'My schedule' ? (
+              <Timetable />
+            ) : page === 'Club events' ? (
+              <Organizer />
+            ) : page === 'New event' ? (
+              <Studio />
+            ) : page === 'Check-in desk' ? (
+              <Gate />
+            ) : page === 'My classes' ? (
+              <Faculty />
+            ) : page === 'Academic calendar' ? (
+              <CalendarAdmin />
+            ) : (
+              <Review />
+            )}
+          </main>
+        </Suspense>
+        <footer className="wrap row apart">
+          <span>Rally / Campus demo · {instant(state.now)} IST</span>
+          <button className="link" onClick={() => show('Demo accounts')}>
+            <UserRound /> Switch demo account
+          </button>
+        </footer>
+        {pane ? (
+          <Modal title={pane} key={pane}>
+            {pane === 'Notifications' ? <Inbox /> : pane === 'Demo accounts' ? <Accounts /> : null}
+            {info}
+          </Modal>
+        ) : (
+          info
+        )}
+      </div>
     </Context.Provider>
   )
 }

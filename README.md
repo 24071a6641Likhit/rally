@@ -74,7 +74,7 @@ The [microsite specification](docs/specifications/competition-microsite-specific
 
 ## Implementation and limits
 
-React, TypeScript, Vite, Tailwind CSS, custom CSS and Motion power the UI. The [event template](src/Microsite.tsx) and [organizer workspace](src/Studio.tsx) use a [shared schema](shared/site.js). Express runs on Node.js with Zod request validation and SQLite transactions. [Actions](server/actions.mjs) handle registration and schedule changes. [Competition workflows](server/sites.mjs) manage access, applications, submissions, evaluations and publication. [Attendance](server/attendance.mjs) handles session-specific signed codes, verification and class matching. [Queries](server/read.mjs) build role-specific views.
+React, TypeScript, Vite, Tailwind CSS and custom CSS power the UI. The [event template](src/Microsite.tsx) and [organizer workspace](src/Studio.tsx) use a [shared schema](shared/site.js). Express runs on Node.js with Zod request validation and SQLite transactions. [Actions](server/actions.mjs) handle registration and schedule changes. [Competition workflows](server/sites.mjs) manage access, applications, submissions, evaluations and publication. [Attendance](server/attendance.mjs) handles session-specific signed codes, verification and class matching. [Queries](server/read.mjs) build role-specific views.
 
 Socket.IO signals a change and each tab refreshes its own view. Polling provides a fallback. The tests cover competing registrations, invitation conflicts, rescheduling, QR encoding and decoding, supervised entry, duplicate scans, overnight sessions and class corrections.
 
