@@ -468,8 +468,10 @@ function FAQs({ e }: { e: Event }) {
   )
 }
 function Resources({ e }: { e: Event }) {
+  const hasContent = e.site.resourceGuide || e.site.resources.length
   return (
     <>
+      {!hasContent && <p>No resources have been added yet.</p>}
       {e.site.resourceGuide && <Rich text={e.site.resourceGuide} />}
       {!!e.site.resources.length && (
         <ul className="resourceLinks">
@@ -842,7 +844,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
   const tabs = ['Overview', 'Rules']
   if (s.participants) tabs.push('Participants')
   if (row?.ready && row.duty === 'Participant' && s.submissions) tabs.push('My submissions')
-  if (s.resourceGuide || s.resources.length) tabs.push('Resources')
+  tabs.push('Resources')
   if (e.gallery.length) tabs.push('Project gallery')
   const updates = e.posts.filter((x) => x.kind === 'Update')
   if (s.updates && updates.length) tabs.push('Updates')
