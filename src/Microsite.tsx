@@ -495,7 +495,7 @@ function Resources({ e }: { e: Event }) {
     </>
   )
 }
-function Overview({ e }: { e: Event }) {
+function Overview({ e, prizePool }: { e: Event; prizePool: string }) {
   const s = e.site
   return (
     <>
@@ -540,18 +540,28 @@ function Overview({ e }: { e: Event }) {
           ))}
         </section>
       )}
-      {!!s.awards.length && (
+      {(s.awards.length > 0 || s.certificates !== 'Off') && (
         <section>
-          <h2>Prizes & rewards</h2>
+          <h2>{prizePool ? `${prizePool} in prizes` : 'Rewards'}</h2>
           {s.awards.map((a, i) => (
             <div key={i}>
               <div className="row apart">
                 <strong>{a.name}</strong>
-                {a.amount > 0 && <h3>{formatMoney(a.amount, a.currency)}</h3>}
+                {a.amount > 0 && <strong>{formatMoney(a.amount, a.currency)}</strong>}
               </div>
-              <p>{a.detail}</p>
+              {a.detail && <p>{a.detail}</p>}
             </div>
           ))}
+          {s.certificates !== 'Off' && (
+            <div>
+              <strong>Participation certificate</strong>
+              <p>
+                {s.certificates === 'Verified arrival'
+                  ? 'Available to participants with a verified check-in after their session ends.'
+                  : 'Available to participants who submit a project, after the submission deadline.'}
+              </p>
+            </div>
+          )}
         </section>
       )}
       {!!s.criteria.length && (
@@ -946,7 +956,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
                 </div>
                 <h2 className="eventHeading">{s.tagline || e.title}</h2>
               </div>
-              <Overview e={e} />
+              <Overview e={e} prizePool={total} />
             </>
           ) : (
             <>

@@ -571,7 +571,24 @@ export function Studio({ event }: { event?: Event }) {
         {repeat('criteria', 'Criterion')}
       </>
     ),
-    Prizes: () => repeat('awards', 'Prize'),
+    Prizes: () => (
+      <>
+        <p>
+          Add each prize in display order, such as First place, Second place, and Third place. Rally
+          adds the cash amounts to calculate the prize pool.
+        </p>
+        {repeat('awards', 'Prize')}
+        {item('Issue participation certificates', 'certificates', [
+          'Off',
+          'Verified arrival',
+          'Submitted project',
+        ])}
+        <small>
+          Verified arrivals qualify after the session ends. Project submissions qualify at the
+          submission deadline.
+        </small>
+      </>
+    ),
     'People & partners': () => (
       <>
         {repeat('experts', 'Judge or mentor profile')}
@@ -640,15 +657,6 @@ export function Studio({ event }: { event?: Event }) {
         {item('Staff discussion and moderation', 'discussion')}
         {item('Project gallery · approved entries after release', 'gallery')}
         {item('Leaderboard · scores after release', 'leaderboard')}
-        {item('Issue participation certificates', 'certificates', [
-          'Off',
-          'Verified arrival',
-          'Submitted project',
-        ])}
-        <small>
-          Verified arrivals qualify after the session ends. Project submissions qualify at the
-          submission deadline.
-        </small>
         <p>
           Resources get a tab when added. FAQs appear in Overview. Submission and result tabs depend
           on eligibility and release.
