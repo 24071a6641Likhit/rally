@@ -47,7 +47,7 @@ function TicketPass({ code, id }: { code: string; id: number }) {
     let active = true
     import('qrcode')
       .then((q) =>
-        q.default.toDataURL(id + ':' + code, { width: 260, margin: 2, color: { dark: '#15132f' } }),
+        q.default.toDataURL(id + ':' + code, { width: 260, margin: 2, color: { dark: '#182233' } }),
       )
       .then((data) => {
         if (active) set(data)

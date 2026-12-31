@@ -3,13 +3,13 @@
 }
 :root {
   font-family: 'DM Sans Variable', sans-serif;
-  color: #171822;
+  color: #182233;
   background: #fff;
-  --primary: #284c40;
-  --ink: #171822;
-  --border: #e3e4eb;
-  --muted: #656978;
-  --tint: #f2f1ff;
+  --primary: #354f78;
+  --ink: #182233;
+  --border: #e2e9f4;
+  --muted: #606e80;
+  --tint: #edf1f7;
   --display: 'Space Grotesk Variable', 'DM Sans Variable', sans-serif;
   font-size: 15px;
   line-height: 1.5;
@@ -42,7 +42,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #7b8775;
+  outline: 3px solid #617da6;
   outline-offset: 3px;
 }
 button:not(:disabled):active {
@@ -151,7 +151,7 @@ nav {
 }
 nav button {
   font-weight: 580;
-  color: #626575;
+  color: #606e80;
   gap: 8px;
   position: relative;
   height: 100%;
@@ -182,7 +182,7 @@ nav button[aria-current]:after {
   flex-shrink: 0;
 }
 .ghost:hover {
-  background: #f0f1f7;
+  background: #edf1f7;
 }
 .bell {
   position: relative;
@@ -198,7 +198,7 @@ nav button[aria-current]:after {
   width: 10px;
   height: 10px;
   border: 1.5px solid white;
-  background: #874735;
+  background: #803f51;
 }
 .account {
   border-left: 1px solid var(--border);
@@ -222,8 +222,8 @@ nav button[aria-current]:after {
   width: 41px;
   height: 41px;
   font-size: 15px;
-  background: #dde4db;
-  color: #2e4436;
+  background: #d7dee9;
+  color: #263c60;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -262,7 +262,7 @@ footer.wrap {
   flex-shrink: 0;
 }
 .btn:hover:not(:disabled) {
-  background: #243b33;
+  background: #263c60;
 }
 .btn.white,
 .btn.secondary {
@@ -271,14 +271,14 @@ footer.wrap {
 }
 .btn.white:hover,
 .btn.secondary:hover:not(:disabled) {
-  background: #e7ece6;
-  color: #243b33;
+  background: #e2e9f4;
+  color: #263c60;
 }
 .btn.secondary {
   border-color: var(--border);
 }
 .btn.danger {
-  background: #b7352b;
+  background: #803f51;
 }
 
 .tile {
@@ -317,7 +317,7 @@ footer.wrap {
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 650;
-  color: #43534c;
+  color: #39475b;
   background: var(--tint);
   width: fit-content;
   display: inline-flex;
@@ -326,22 +326,22 @@ footer.wrap {
   text-align: center;
 }
 .green {
-  background: #e3f7ed;
-  color: #137447;
+  background: #e6f0ef;
+  color: #306058;
 }
 .green:before {
   content: '';
   width: 6px;
   height: 6px;
-  background: #496953;
+  background: #354f78;
 }
 .orange {
-  background: #fff1dc;
-  color: #99550d;
+  background: #f6f1e7;
+  color: #73592e;
 }
 .red {
-  background: #fff0ef;
-  color: #ab362c;
+  background: #f8ebef;
+  color: #803f51;
 }
 body:has(dialog[open]) {
   overflow: hidden;
@@ -351,13 +351,13 @@ dialog {
   width: 100%;
   max-height: 90dvh;
   border: 0;
-  box-shadow: 0 18px 80px #110e3044;
+  box-shadow: 0 18px 80px #101c3044;
   padding: 0;
   color: inherit;
   overscroll-behavior: contain;
 }
 dialog::backdrop {
-  background: #11132b85;
+  background: #101c3085;
   backdrop-filter: blur(4px);
 }
 .dialogBox {
@@ -388,8 +388,8 @@ dialog .largecover:has(.art[viewBox='0 0 1200 330']) {
 button.box:hover,
 .selected,
 .btn.selected {
-  border-color: #b7aef8;
-  background: #f7f6ff;
+  border-color: #8999af;
+  background: #f6f8fc;
 }
 .accountlist,
 .pair,
@@ -430,8 +430,8 @@ button.box:hover,
 }
 .notice {
   padding: 14px 16px;
-  background: #f4f4fb;
-  color: #3f4160;
+  background: #f6f8fc;
+  color: #39475b;
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -439,8 +439,8 @@ button.box:hover,
   color: inherit;
 }
 .warn {
-  background: #fff5e4;
-  color: #845119;
+  background: #f6f1e7;
+  color: #73592e;
 }
 .notice p + p,
 .notice b + p {
@@ -481,7 +481,7 @@ input,
 select,
 textarea {
   background: white;
-  border: 1px solid #d9dbe5;
+  border: 1px solid #d7dee9;
   min-width: 0;
   width: 100%;
   min-height: 42px;
@@ -520,7 +520,7 @@ textarea {
   padding: 60px 10px;
   color: var(--muted);
   font-size: 16px;
-  background: #fafafd;
+  background: #f6f8fc;
 }
 .listing .row {
   gap: 18px;
@@ -547,14 +547,14 @@ textarea {
   left: 50%;
   transform: translateX(-50%);
   padding: 12px 20px;
-  background: #19192d;
+  background: #182233;
   color: white;
-  box-shadow: 0 6px 18px #14152e33;
+  box-shadow: 0 6px 18px #101c3033;
   max-width: 90vw;
   width: max-content;
 }
 .toast.bad {
-  background: #9c2f28;
+  background: #803f51;
 }
 
 @media (max-width: 940px) {

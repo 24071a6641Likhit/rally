@@ -30,9 +30,9 @@ export default function Art({
       <rect
         width="900"
         height="400"
-        fill={{ ink: '#c9ad96', light: '#bbbca8', orbit: '#9ba9ae' }[art] || '#b6bcae'}
+        fill={{ ink: '#b7b1cd', light: '#a6bdca', orbit: '#98aeca' }[art] || '#98aeca'}
       />
-      <g fill="none" stroke="#232922" transform="translate(495 210)">
+      <g fill="none" stroke="#182233" transform="translate(495 210)">
         {Array.from({ length: art === 'ink' ? 40 : 24 }, (_, i) =>
           art === 'ink' ? (
             <path
@@ -46,7 +46,7 @@ export default function Art({
               key={i}
               transform={'rotate(' + i * 15 + ')'}
               strokeWidth="3"
-              fill="#343932"
+              fill="#39475b"
               d="M 60 -70 L 130 -215 185 -195 80 -48Z"
             />
           ) : (

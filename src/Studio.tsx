@@ -118,7 +118,9 @@ function field(
       {Array.isArray(kind) ? (
         <select value={v} disabled={disabled} onChange={(e) => set(e.target.value)}>
           {kind.map((k) => (
-            <option key={k}>{k}</option>
+            <option key={k} value={k}>
+              {k === 'Pine' ? 'Denim' : k === 'Clay' ? 'Lavender' : k}
+            </option>
           ))}
         </select>
       ) : kind === 'long' ? (

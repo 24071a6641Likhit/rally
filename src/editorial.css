@@ -7,12 +7,12 @@
 :root,
 .staff,
 .campus {
-  --ink: #20231f;
-  --primary: #284c40;
-  --muted: #606660;
-  --border: #d4d6cf;
-  --tint: #eef0eb;
-  --paper: #f8f8f4;
+  --ink: #182233;
+  --primary: #354f78;
+  --muted: #606e80;
+  --border: #d7dee9;
+  --tint: #edf1f7;
+  --paper: #f6f8fc;
   --mono: 'IBM Plex Mono', monospace;
   --display: 'Inter Variable', sans-serif;
   font-family: var(--display);
@@ -26,7 +26,7 @@
   min-height: 100vh;
 }
 * {
-  scrollbar-color: #bdc2ba transparent;
+  scrollbar-color: #bec9da transparent;
 }
 button:focus-visible,
 input:focus-visible,
@@ -34,24 +34,24 @@ select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
 a:focus-visible {
-  outline: 2px solid #7b8775;
+  outline: 2px solid #617da6;
   outline-offset: 3px;
 }
 input,
 select,
 textarea {
-  border-color: #cdd1ca;
+  border-color: #bec9da;
   color: var(--ink);
 }
 input:disabled,
 select:disabled {
-  background: #f2f2ee;
-  color: #696c66;
+  background: #edf1f7;
+  color: #606e80;
 }
 input[type='checkbox'] {
   appearance: none;
   position: relative;
-  border: 1px solid #838d84;
+  border: 1px solid #8999af;
   width: 17px;
   min-height: 17px;
   padding: 0;
@@ -72,9 +72,9 @@ input[type='checkbox']:checked:after {
   border-width: 0 2px 2px 0;
 }
 input::file-selector-button {
-  background: #e8eae3;
+  background: #e2e9f4;
   border: 0;
-  color: #353c33;
+  color: #39475b;
   padding: 6px 10px;
   cursor: pointer;
   margin-right: 12px;
@@ -92,7 +92,7 @@ header {
   gap: clamp(34px, 6vw, 99px);
 }
 .logo {
-  color: #1d2822;
+  color: #182233;
   letter-spacing: -0.07em;
   font-weight: 760;
   gap: 6px;
@@ -111,7 +111,7 @@ nav button {
   font-size: 14px;
   letter-spacing: -0.02em;
   font-weight: 520;
-  color: #5e645e;
+  color: #606e80;
   gap: 7px;
 }
 nav button svg:not(.art) {
@@ -139,13 +139,13 @@ nav button[aria-current]:after {
 .staff .avatar {
   width: 37px;
   height: 37px;
-  background: #d9ded4;
-  color: #293c30;
+  background: #d7dee9;
+  color: #263c60;
   font-size: 14px;
   font-weight: 650;
 }
 .bell i {
-  background: #874735;
+  background: #657fad;
   border-color: white;
 }
 .tools {
@@ -169,23 +169,23 @@ main.wrap {
 }
 .btn.secondary {
   background: transparent;
-  border-color: #c9ccc4;
+  border-color: #bec9da;
 }
 .btn:hover:not(:disabled),
 .staff .btn:hover:not(:disabled) {
-  background: #182f27;
+  background: #263c60;
 }
 .btn.secondary:hover:not(:disabled),
 .staff .btn.secondary:hover:not(:disabled),
 .ghost:hover,
 .square:hover {
-  background: #e8ebe5;
-  color: #1b3028;
-  border-color: #909c90;
+  background: #e2e9f4;
+  color: #263c60;
+  border-color: #8999af;
 }
 .btn.danger,
 .toast.bad {
-  background: #793e32;
+  background: #803f51;
 }
 a {
   color: inherit;
@@ -208,18 +208,18 @@ a.link {
 .staff .notice:not(.warn),
 .sheet .notice,
 .staff .guide {
-  color: #274338;
-  background: #e5ece6;
+  color: #263c60;
+  background: #e6f0ef;
 }
 .orange,
 .warn,
 .staff .warn {
-  color: #684824;
-  background: #f2ebdd;
+  color: #73592e;
+  background: #f6f1e7;
 }
 .red {
-  color: #6d3527;
-  background: #f4e6e1;
+  color: #803f51;
+  background: #f8ebef;
 }
 .box,
 .sheet,
@@ -232,7 +232,7 @@ dialog,
   border-color: var(--border);
 }
 .toast {
-  background: #212c25;
+  background: #182233;
 }
 .selected,
 button.box:hover,
@@ -240,8 +240,8 @@ button.box:hover,
 .staff .selected,
 .periodList .chosen,
 .periodList button:hover {
-  background: #edf0ea;
-  border-color: #93a091;
+  background: #edf1f7;
+  border-color: #8999af;
   box-shadow: none;
 }
 .eyebrow,
@@ -301,11 +301,11 @@ button.box:hover,
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  background: #202420;
+  background: #182233;
   display: flex;
   align-items: center;
   min-height: clamp(315px, 27vw, 392px);
-  color: #faf9f4;
+  color: #f6f8fc;
 }
 .cover .art {
   position: absolute;
@@ -319,25 +319,25 @@ button.box:hover,
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(90deg, #101510ed 0%, #14191680 45%, #10151017 80%),
-    linear-gradient(0deg, #0c100f66, transparent 32%);
+    linear-gradient(90deg, #101c30ed 0%, #101c3080 45%, #101c3017 80%),
+    linear-gradient(0deg, #101c3066, transparent 32%);
 }
 .cover:has(.cosmos:not(.custom)):after {
   background:
-    linear-gradient(90deg, #12161166, transparent 68%),
-    linear-gradient(0deg, #0b110d66, transparent 26%);
+    linear-gradient(90deg, #101c3066, transparent 68%),
+    linear-gradient(0deg, #101c3066, transparent 26%);
 }
 .coverInk {
   width: 76%;
   padding: 40px clamp(34px, 4vw, 65px);
 }
 .coverInk .eyebrow {
-  color: #e3e4d9;
+  color: #e2e9f4;
   letter-spacing: 0.12em;
   font-size: 11.5px;
 }
 .coverInk .marker {
-  background: #c4d3af;
+  background: #bbd1ee;
 }
 .coverInk h1 {
   font-size: clamp(52px, 5.5vw, 84px);
@@ -365,25 +365,25 @@ button.box:hover,
   height: 16px;
 }
 .cover .meta {
-  color: #e2e4dd;
+  color: #e2e9f4;
 }
 .btn.paper {
   margin-top: 33px;
-  background: #f4f4ec;
-  color: #1f2924;
+  background: #f9fbff;
+  color: #182233;
   gap: 27px;
   width: fit-content;
   min-height: 45px;
   padding-inline: 20px;
 }
 .btn.paper:hover:not(:disabled) {
-  background: #dce3d3;
+  background: #e2e9f4;
 }
 .pager {
   position: absolute;
   right: 32px;
   bottom: 28px;
-  color: #f1f2eb;
+  color: #edf1f7;
 }
 .pager b {
   margin-right: 18px;
@@ -397,7 +397,7 @@ button.box:hover,
   width: 37px;
   height: 37px;
   border: 1px solid #ffffff80;
-  background: #151b1733;
+  background: #101c3033;
 }
 .pager button + button {
   border-left: 0;
@@ -443,9 +443,9 @@ button.box:hover,
 }
 .searchBox {
   gap: 10px;
-  color: #646c64;
+  color: #606e80;
   font-weight: 400;
-  border: 1px solid #c9ccc4;
+  border: 1px solid #bec9da;
   padding: 0 14px;
   width: clamp(247px, 22vw, 336px);
 }
@@ -535,7 +535,7 @@ label.sorter select {
   transition: border-color 0.2s;
 }
 .poster:hover {
-  border-color: #7a877b;
+  border-color: #617da6;
 }
 .poster > a {
   display: block;
@@ -545,16 +545,20 @@ label.sorter select {
   position: relative;
   overflow: hidden;
   aspect-ratio: 2.05;
-  background: #d5d6d0;
+  background: #d7dee9;
 }
 .picture .print {
   transition: transform 0.4s ease;
 }
-.print:not(.custom) {
-  filter: saturate(0.66);
+/* Cool duotones apply only to Rally's stock photography. */
+img.print:not(.custom) {
+  filter: grayscale(1) sepia(.46) hue-rotate(176deg) saturate(1.55) contrast(1.06);
 }
-.print.court:not(.custom) {
-  filter: saturate(0.52) brightness(0.92);
+img.print.sonic:not(.custom) {
+  filter: grayscale(1) sepia(.42) hue-rotate(211deg) saturate(1.35);
+}
+img.print.court:not(.custom) {
+  filter: grayscale(1) sepia(.48) hue-rotate(143deg) saturate(1.1) brightness(.94);
 }
 .poster:hover .print {
   transform: scale(1.025);
@@ -562,7 +566,7 @@ label.sorter select {
 .dateplate,
 .square {
   background: var(--paper);
-  color: #222720;
+  color: #182233;
 }
 .dateplate {
   position: absolute;
@@ -593,7 +597,7 @@ label.sorter select {
   padding: 20px 21px 0;
 }
 .posterCopy .eyebrow {
-  color: #616a5c;
+  color: #606e80;
   gap: 9px;
   font-size: 10.5px;
   flex-wrap: wrap;
@@ -615,7 +619,7 @@ label.sorter select {
   margin: 20px 0;
   gap: 12px;
   font-size: 12px;
-  color: #525d52;
+  color: #39475b;
 }
 .poster .meta span {
   gap: 6px;
@@ -630,20 +634,20 @@ label.sorter select {
   padding: 14px 0;
   gap: 8px;
   border-top: 1px solid var(--border);
-  color: #495346;
+  color: #39475b;
 }
 .postBottom span:last-child {
   text-align: right;
   color: var(--ink);
 }
 .toneClay {
-  --primary: #704737;
+  --primary: #61547b;
 }
 .toneSlate {
-  --primary: #364e5d;
+  --primary: #405e6c;
 }
 .toneInk {
-  --primary: #292e2a;
+  --primary: #252c39;
 }
 .trail {
   margin: -9px 0 15px;
@@ -670,7 +674,7 @@ label.sorter select {
 .eventTabs {
   gap: 30px;
   scroll-margin-top: 12px;
-  border-bottom: 1px solid #c8cdc4;
+  border-bottom: 1px solid #bec9da;
 }
 .eventTabs button {
   padding: 21px 0 17px;
@@ -719,7 +723,7 @@ label.sorter select {
 }
 .reading .lead {
   font-size: 18px;
-  color: #5d625c;
+  color: #606e80;
   line-height: 1.55;
 }
 .reading h3 {
@@ -732,7 +736,7 @@ label.sorter select {
 .rich p,
 .rich li {
   line-height: 1.8;
-  color: #454b43;
+  color: #39475b;
   font-size: 15px;
 }
 .rich > * + * {
@@ -756,12 +760,12 @@ label.sorter select {
   gap: 7px;
 }
 .tagList span {
-  border: 1px solid #cdd1c9;
+  border: 1px solid #bec9da;
   padding: 5px 10px;
-  color: #51594e;
+  color: #39475b;
 }
 .factsheet {
-  border: 1px solid #cfd2ca;
+  border: 1px solid #bec9da;
   background: white;
   position: sticky;
   top: 16px;
@@ -822,7 +826,7 @@ label.sorter select {
   object-fit: contain;
 }
 .timeline > div {
-  border-left: 2px solid #93a18e;
+  border-left: 2px solid #8999af;
   padding-left: 17px;
 }
 .timeline p,
@@ -857,14 +861,14 @@ label.sorter select {
   padding: 11px 16px;
 }
 .side button + button {
-  border-top: 1px solid #e9eae5;
+  border-top: 1px solid #e2e9f4;
 }
 .side button[aria-pressed='true'] {
-  background: #293e33;
+  background: #263c60;
   color: #fff;
 }
 .side button:hover:not([aria-pressed='true']) {
-  background: #eef0eb;
+  background: #edf1f7;
 }
 .side button svg:not(.art) {
   height: 15px;
@@ -891,7 +895,7 @@ label.sorter select {
 .metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  background: #f3f4f0;
+  background: #edf1f7;
 }
 .metrics > div {
   padding: 15px;
@@ -931,12 +935,12 @@ label.sorter select {
 }
 .formatBar button {
   padding: 6px 12px;
-  background: #ecede8;
+  background: #edf1f7;
   font-size: 12px;
   font-weight: 540;
 }
 .formatBar button:hover {
-  background: #dfe3db;
+  background: #d7dee9;
 }
 @media (max-width: 1060px) {
   .wrap {
@@ -1123,8 +1127,8 @@ label.sorter select {
   .cover:after,
   .cover:has(.cosmos:not(.custom)):after {
     background:
-      linear-gradient(90deg, #111510dc, transparent 115%),
-      linear-gradient(0deg, #12171188, transparent);
+      linear-gradient(90deg, #101c30dc, transparent 115%),
+      linear-gradient(0deg, #101c3088, transparent);
   }
   .siteColumns {
     display: flex;
@@ -1257,7 +1261,7 @@ label.sorter select {
   }
   .cover:after,
   .cover:has(.cosmos:not(.custom)):after {
-    background: linear-gradient(0deg, #141914 0%, #111712fa 25%, #1115118c 65%, transparent 88%);
+    background: linear-gradient(0deg, #101c30 0%, #101c30fa 25%, #101c308c 65%, transparent 88%);
   }
   .pager {
     bottom: 23px;
@@ -1368,9 +1372,9 @@ label.sorter select {
 }
 
 .certificate {
-  border: 1px solid #424f47;
+  border: 1px solid #39475b;
   padding: 32px;
-  background: #f1efe6;
+  background: #f6f8fc;
 }
 .certificate > strong {
   font-size: 29px;
