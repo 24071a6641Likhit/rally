@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import { Server } from 'socket.io'
 import express from 'express'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -23,15 +25,14 @@ export function api(store) {
       throw new Problem('Expected a demo account and JSON.', 400)
     const actor = res.locals.actor
     const result = store.write(() => mutate(store, actor, req.body))
+    if (req.body.action !== 'read') app.emit('updated')
     res.json({ result, state: snapshot(store, actor) })
   })
   app.use((err, req, res, next) => {
     if (err instanceof ZodError)
-      return res
-        .status(400)
-        .json({
-          error: 'Please check ' + err.issues[0].path.join('.') + '. ' + err.issues[0].message,
-        })
+      return res.status(400).json({
+        error: 'Please check ' + err.issues[0].path.join('.') + '. ' + err.issues[0].message,
+      })
     if (err instanceof Problem) return res.status(err.status).json({ error: err.message })
     console.error(err)
     res.status(500).json({ error: 'Could not complete that action.' })
@@ -39,7 +40,7 @@ export function api(store) {
   return app
 }
 async function start() {
-  const app = api(openStore(process.env.RALLY_DB || 'rally.sqlite'))
+  const app = api(openStore(process.env.RALLY_DB || 'rally-v2.sqlite'))
   if (process.argv.includes('--dev')) {
     const { createServer } = await import('vite')
     const vite = await createServer({ server: { middlewareMode: true }, appType: 'spa' })
@@ -49,6 +50,9 @@ async function start() {
     app.get('/', (_, res) => res.sendFile(resolve('dist/index.html')))
   }
   const port = Number(process.env.PORT || 4173)
-  app.listen(port, '127.0.0.1', () => console.log('Rally · http://127.0.0.1:' + port))
+  const server = createServer(app)
+  const io = new Server(server, { serveClient: false })
+  app.on('updated', () => io.emit('refresh'))
+  server.listen(port, '127.0.0.1', () => console.log('Rally · http://127.0.0.1:' + port))
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await start()

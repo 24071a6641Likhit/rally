@@ -1,6 +1,10 @@
 // All names, classes, bodies, and events are fictional demo fixtures.
+import { randomBytes } from 'node:crypto'
 export function seed({ run }) {
+  run("INSERT INTO config VALUES('2027-01-08T16:20',?)", randomBytes(32).toString('hex'))
   for (const p of [
+    ['gate', 'Asha Bose', 'Verifier', 'Astronomy Club'],
+    ['math', 'Dr. S. Iyer', 'Instructor', null],
     ['anika', 'Anika Rao', 'Student', null],
     ['dev', 'Dev Nair', 'Student', null],
     ['isha', 'Isha Patel', 'Student', null],
@@ -34,7 +38,7 @@ export function seed({ run }) {
       'Cultural',
       'sonic',
       'Open Air Theatre',
-      6,
+      8,
       '18:00',
       '21:00',
       240,
@@ -49,7 +53,7 @@ export function seed({ run }) {
       'Technical',
       'build',
       'Innovation Hub',
-      7,
+      9,
       '10:00',
       '18:00',
       72,
@@ -154,25 +158,32 @@ export function seed({ run }) {
       club.split(' ')[0].toLowerCase() + '@example.org',
     )
   }
-  for (const [student, course, kind, day, start, end] of [
-    ['anika', 'CS 203 · Algorithms', 'Lab', '08', '15:00', '17:00'],
-    ['anika', 'MA 201 · Probability', 'Quiz', '08', '17:15', '17:45'],
-    ['anika', 'EE 202 · Circuits', 'Tutorial', '07', '09:00', '10:00'],
-    ['anika', 'MA 201 · Probability', 'Lecture', '11', '14:30', '15:45'],
-    ['isha', 'EE 202 · Circuits', 'Tutorial', '08', '16:30', '17:30'],
-    ['arjun', 'MA 201 · Probability', 'Quiz', '08', '17:15', '17:45'],
-    ['lia', 'CS 203 · Algorithms', 'Exam', '08', '14:00', '16:45'],
-  ])
-    run(
-      'INSERT INTO sessions(student,course,kind,day,start,end,instructor) VALUES(?,?,?,?,?,?,?)',
-      student,
+  run(
+    `INSERT INTO rounds(event,label,venue,begins,ends,mode,primaryRound,published) SELECT id,'Main session',venue,day||'T'||start,day||'T'||end,mode,1,1 FROM events`,
+  )
+  run(
+    "INSERT INTO rounds(event,label,venue,begins,ends,mode,primaryRound) VALUES(1,'Sky map final','Observatory Lawn','2027-01-09T11:00','2027-01-09T13:00','In person',0)",
+  )
+  for (const [course, kind, day, start, end, instructor, people] of [
+    ['MA 105 · Calculus', 'Lecture', '08', '10:00', '10:55', 'faculty', ['anika', 'isha']],
+    ['CS 203 · Algorithms', 'Lab', '08', '15:00', '17:00', 'faculty', ['anika', 'dev', 'isha']],
+    ['MA 201 · Probability', 'Quiz', '08', '17:15', '17:45', 'math', ['anika', 'arjun']],
+    ['CS 305 · Networks', 'Tutorial', '08', '18:00', '18:55', 'faculty', ['anika', 'zoe']],
+    ['CS 203 · Algorithms', 'Lab', '09', '11:00', '11:55', 'faculty', ['anika', 'dev']],
+    ['EE 202 · Circuits', 'Tutorial', '09', '09:00', '10:00', 'faculty', ['anika', 'lia']],
+    ['MA 201 · Probability', 'Lecture', '11', '14:30', '15:45', 'math', ['anika']],
+  ]) {
+    const meeting = run(
+      "INSERT INTO meetings(course,section,kind,day,start,end,instructor,segment) VALUES(?,'B',?,?,?,?,?,'1–2')",
       course,
       kind,
       '2027-01-' + day,
       start,
       end,
-      'faculty',
+      instructor,
     )
+    for (const student of people) run('INSERT INTO enrollments VALUES(?,?)', meeting, student)
+  }
   run("INSERT INTO teams VALUES(1,1,'Stargazers','Looking for a puzzle solver','SKY672',1,'dev')")
   run(
     "INSERT INTO teams VALUES(2,1,'Red Giants','Join us for the telescope round','RED186',1,'arjun')",
@@ -186,15 +197,20 @@ export function seed({ run }) {
     [3, 'dev', 3, 'Participant', '10:00', '18:00'],
   ])
     run(
-      'INSERT INTO roster(event,student,team,duty,start,end,delegated) VALUES(?,?,?,?,?,?,?)',
+      'INSERT INTO roster(event,student,team,duty,start,end) VALUES(?,?,?,?,?,?)',
       event,
       student,
       team,
       duty,
       start,
       end,
-      Number(student === 'isha'),
     )
+  run(`INSERT INTO places(registration,round,begins,ends)
+    SELECT r.id,s.id,e.day||'T'||r.start,e.day||'T'||r.end FROM roster r JOIN events e ON e.id=r.event JOIN rounds s ON s.event=r.event WHERE s.primaryRound=1`)
+  run(
+    "INSERT INTO scans(place,arrival,verifier,method) VALUES((SELECT p.id FROM places p JOIN roster r ON r.id=p.registration WHERE r.student='isha'),'2027-01-08T15:42','gate','Staffed desk')",
+  )
+  run("INSERT INTO matches VALUES(1,2,'2027-01-08T15:42','2027-01-08T17:00',1,NULL)")
   run(
     "INSERT INTO notices(recipient,event,message) VALUES('anika',1,'Team sign-ups are open. Join a team or start one with friends.')",
   )

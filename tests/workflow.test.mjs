@@ -15,171 +15,143 @@ function scenario(t) {
     see: (id) => snapshot(db, user(id)),
   }
 }
+
 const open = { mode: 'open', team: 1 }
-const note = 'I am responsible for the telescope station.'
-const result = { outcome: 'Make-up session', explanation: 'Join section B on Tuesday.' }
-test('separate decisions per session, course authority, external acknowledgment and corrections', (t) => {
-  const { see, doAs } = scenario(t)
-  doAs('anika', 'join', open)
-  assert.equal(see('anika').roster[0].ready, true)
-  assert.deepEqual(
-    see('anika').roster[0].conflicts.map((c) => [c.kind, c.overlapStart, c.overlapEnd]),
-    [
-      ['Lab', '16:00', '17:00'],
-      ['Quiz', '17:15', '17:45'],
-    ],
-  )
-  assert.equal(doAs('anika', 'submit', { note }).count, 2)
-  assert.equal(see('faculty').requests.length, 0)
-  assert.throws(() => doAs('anika', 'submit', { note }), /No new eligible/)
-  const cases = see('office').requests
-  const request = cases.find((q) => q.kind === 'Lab').id
-  const quiz = cases.find((q) => q.kind === 'Quiz').id
-  assert.throws(() => doAs('club', 'decide', { request, status: 'Approved' }), /unavailable/)
-  assert.throws(
-    () =>
-      doAs('office', 'decide', {
-        request,
-        status: 'Partial',
-        reason: 'Invalid',
-        start: '15:50',
-        end: '16:30',
-      }),
-    /shorter/,
-  )
-  doAs('office', 'decide', {
-    request,
-    status: 'Partial',
-    reason: 'Attend first portion',
-    start: '16:30',
-    end: '17:00',
-  })
-  assert.throws(() => doAs('office', 'decide', { request, status: 'Approved' }), /already/)
-  doAs('office', 'decide', { request: quiz, status: 'Rejected', reason: 'Quiz must be taken' })
-  assert.equal(see('faculty').requests.length, 1)
-  assert.equal(see('faculty').requests[0].allowedStart, '16:30')
-  assert.throws(() => doAs('faculty', 'result', { request, ...result }), /participation/)
-  const registration = see('anika').roster[0].id
-  assert.throws(() => doAs('club', 'verify', { registration, status: 'Present' }), /End the event/)
-  doAs('club', 'close')
-  doAs('club', 'verify', { registration, status: 'Present' })
-  assert.throws(() => doAs('faculty', 'result', { request: quiz, ...result }), /unavailable/)
-  assert.throws(() => doAs('club', 'result', { request, ...result }), /unavailable/)
-  doAs('faculty', 'result', { request, ...result })
-  assert.throws(() => doAs('club', 'verify', { registration, status: 'Absent' }), /already/)
-  doAs('faculty', 'record', { request })
-  assert.throws(() => doAs('dev', 'correct', { request, note }), /unavailable/)
-  doAs('anika', 'correct', { request, note: 'Tuesday conflicts with lecture' })
-  doAs('faculty', 'result', { request, ...result, explanation: 'Join section C on Friday.' })
-  const lab = see('anika').requests.find((q) => q.id === request)
-  assert.equal(lab.explanation, 'Join section C on Friday.')
-  assert.equal(lab.recorded, 0)
-  assert.equal(lab.correction, null)
-  assert.ok(lab.log.some((h) => h.detail.includes('Tuesday conflicts')))
-  assert.equal(see('club').requests.length, 0)
-  assert.equal(see('music').teams.find((t) => t.id === 1).members, null)
-  assert.equal(
-    see('office').requests.some((q) => q.outcome),
-    false,
-  )
-  assert.ok(!JSON.stringify(see('office').requests).includes('Tuesday conflicts'))
-  assert.equal(see('club').roster.flatMap((r) => r.conflicts).length, 0)
+function arrival(t) {
+  const a = scenario(t)
+  a.doAs('anika', 'join', open)
+  const p = a.see('anika').roster[0].places[0]
+  const scan = { place: p.id, code: p.code, confirmed: true, method: 'QR' }
+  return { ...a, scan }
+}
+test('only valid individual arrival triggers read-only scoped records and replay is harmless', (t) => {
+  const { see, doAs, scan } = arrival(t)
+  assert.equal(see('faculty').classes[1].students.length, 1)
+  assert.equal(see('math').classes[0].students.length, 0)
+  assert.throws(() => doAs('anika', 'scan', scan), /unavailable/)
+  assert.throws(() => doAs('gate', 'scan', { ...scan, code: 'invalid' }), /Invalid/)
+  assert.throws(() => doAs('gate', 'scan', { ...scan, confirmed: false }), /Confirm/)
+  doAs('gate', 'scan', scan)
+  assert.match(doAs('gate', 'scan', scan).message, /Already/)
+  const classes = see('faculty').classes
+  assert.equal(classes[0].students.length, 0)
+  assert.equal(classes[1].students.length, 2)
+  const src = classes[1].students[0].sources[0]
+  assert.equal(src.begins, '2027-01-08T16:20')
+  assert.equal(src.full, false)
+  assert.ok(see('math').classes[0].students[0].sources[0].full)
+  assert.equal(see('gate').classes.length, 0)
+  assert.throws(() => doAs('faculty', 'result', { outcome: 'Granted' }), /Unknown/)
+  assert.equal(see('club').roster[0].places[0].code, undefined)
 })
-test('only consenting people with a real conflict are included in bulk', (t) => {
-  const { see, doAs } = scenario(t)
-  doAs('anika', 'join', open)
-  assert.equal(doAs('club', 'bulk', { note }).count, 1)
-  assert.equal(see('anika').requests.length, 0)
-  doAs('anika', 'delegate', { enabled: true })
-  assert.equal(doAs('club', 'bulk', { note }).count, 2)
-  assert.throws(() => doAs('club', 'bulk', { note }), /No new/)
-  assert.equal(see('office').requests.length, 3)
-  assert.throws(() => doAs('club', 'close'), /outstanding/)
-  const request = see('isha').requests[0].id
-  doAs('office', 'decide', { request, status: 'Changes', reason: 'Specify setup duties.' })
-  doAs('isha', 'submit', { note: 'Setting up the projector.' })
-  assert.equal(see('isha').requests[0].status, 'Pending')
-  assert.ok(see('isha').requests[0].log.some((l) => l.detail.includes('setup duties')))
+test('end early corrects partial overlap and removes future matches, revocation retains correction', (t) => {
+  const { doAs, see, scan } = arrival(t)
+  doAs('gate', 'scan', scan)
+  doAs('office', 'advance', { now: '2027-01-08T16:35' })
+  doAs('club', 'end', { round: 1 })
+  assert.equal(see('faculty').classes[1].students[0].sources[0].ends, '2027-01-08T16:35')
+  assert.equal(see('math').classes[0].removed.length, 1)
+  doAs('club', 'revoke', { scan: 2, reason: 'Incorrect campus ID' })
+  assert.equal(see('faculty').classes[1].students.length, 1)
+  assert.ok(see('anika').roster[0].places[0].scan.revoked)
 })
-test('touching time boundaries are excluded and duty hours can differ from event hours', (t) => {
-  const { see, doAs } = scenario(t)
+test('live conflict blocks without taking a seat, touching boundaries and asynchronous windows allowed', (t) => {
+  const { db, doAs } = arrival(t)
+  const join = () => doAs('anika', 'join', { event: 2, mode: 'solo' })
+  assert.throws(join, /Schedule conflict/)
+  assert.equal(db.one('SELECT count(*) n FROM roster WHERE event=2').n, 0)
+  db.run("UPDATE rounds SET mode='Live online' WHERE id=2")
+  assert.throws(join, /Schedule conflict/)
+  db.run("UPDATE rounds SET mode='Asynchronous' WHERE id=2")
+  join()
+  doAs('anika', 'leave', { event: 2 })
+  db.run("UPDATE rounds SET begins='2027-01-08T20:30',mode='In person' WHERE id=2")
+  join()
+})
+test('explicit invite cannot bypass a conflict and private details stay with student', (t) => {
+  const { doAs, see } = scenario(t)
+  doAs('anika', 'join', { event: 2, mode: 'solo' })
+  doAs('dev', 'invite', { team: 1, student: 'anika' })
+  assert.throws(() => doAs('anika', 'join', { team: 1, mode: 'invite' }), /Schedule conflict/)
+  assert.equal(see('dev').invites[0].hits, undefined)
+  doAs('anika', 'leave', { event: 2 })
+  doAs('anika', 'join', { team: 1, mode: 'invite' })
+  assert.equal(see('anika').invites.length, 0)
+})
+test('conditional final protects existing commitment until explicit atomic switch', (t) => {
+  const { doAs, see } = arrival(t)
   doAs('anika', 'join', { event: 3, mode: 'open', team: 3 })
-  assert.equal(see('anika').roster[0].conflicts.length, 0)
-  doAs('club', 'duty', { student: 'anika', duty: 'Performer', start: '17:00', end: '17:15' })
-  assert.throws(() => doAs('anika', 'submit', { note }), /No new/)
-  doAs('club', 'duty', { student: 'anika', duty: 'Performer', start: '17:00', end: '17:16' })
-  assert.equal(doAs('anika', 'submit', { note }).count, 1)
-  assert.equal(see('anika').requests[0].kind, 'Quiz')
-  assert.throws(
-    () =>
-      doAs('club', 'duty', { student: 'anika', duty: 'Organizer', start: '14:00', end: '17:00' }),
-    /already/,
-  )
-})
-test('private team, invitation isolation, cap, membership transfer and minimum size', (t) => {
-  const { see, doAs } = scenario(t)
-  doAs('anika', 'join', { mode: 'new', event: 3, name: 'Hidden', public: false })
-  const team = see('anika').teams.find((t) => t.name === 'Hidden')
-  assert.equal(see('anika').roster[0].ready, false)
-  assert.ok(!see('lia').teams.some((t) => t.id === team.id))
-  assert.throws(
-    () => doAs('lia', 'join', { event: 3, mode: 'open', team: team.id }),
-    /valid invite/,
-  )
-  assert.throws(
-    () => doAs('lia', 'join', { event: 1, mode: 'code', code: team.code }),
-    /valid invite/,
-  )
-  for (const student of ['lia', 'isha'])
-    doAs(student, 'join', { event: 3, mode: 'code', code: team.code })
-  assert.throws(() => doAs('arjun', 'join', { event: 3, mode: 'code', code: team.code }), /full/)
-  assert.throws(() => doAs('lia', 'join', { event: 3, mode: 'code', code: team.code }), /already/)
-  doAs('anika', 'leave', { event: 3 })
-  assert.equal(see('lia').teams.find((t) => t.id === team.id).captain, 'lia')
-  assert.equal(see('lia').roster[0].ready, true)
-})
-test('unapproved proposals cannot accept registrations, revisions must be reviewed', (t) => {
-  const { see, doAs } = scenario(t)
-  const proposal = { ...see('club').events.find((e) => e.id === 6), title: 'Workshop', capacity: 1 }
-  const { event } = doAs('club', 'create', proposal)
-  assert.ok(!see('anika').events.some((e) => e.id === event))
-  assert.throws(() => doAs('anika', 'join', { mode: 'solo', event }), /not accepting/)
-  doAs('office', 'publish', { event, status: 'Changes', reason: 'Update venue' })
-  doAs('club', 'revise', { ...proposal, event, venue: 'Lab 2' })
-  doAs('office', 'publish', { event, status: 'Live' })
-  assert.equal(see('anika').events.find((e) => e.id === event).venue, 'Lab 2')
-  doAs('anika', 'join', { event, mode: 'solo' })
-  assert.throws(() => doAs('lia', 'join', { event, mode: 'solo' }), /filled/)
-  doAs('anika', 'leave', { event })
-  doAs('lia', 'join', { event, mode: 'solo' })
-  assert.equal(see('lia').events.find((e) => e.id === event).taken, 1)
-})
-test('no-show cannot get credit, and members cannot leave to invalidate a pending request', (t) => {
-  const { see, doAs } = scenario(t)
-  doAs('anika', 'join', open)
-  doAs('anika', 'submit', { note })
-  assert.throws(() => doAs('dev', 'leave'), /invalidate/)
-  const [lab, quiz] = see('office').requests
-  for (const q of [lab, quiz]) doAs('office', 'decide', { request: q.id, status: 'Approved' })
-  doAs('club', 'close')
-  doAs('club', 'verify', { registration: lab.registration, status: 'Absent' })
-  assert.throws(() => doAs('faculty', 'result', { request: lab.id, ...result }), /participation/)
-  doAs('faculty', 'result', {
-    request: lab.id,
-    outcome: 'No adjustment',
-    explanation: 'Did not participate.',
+  doAs('club', 'shortlist', {
+    round: 8,
+    registrations: [see('anika').roster[0].id],
+    expires: '2027-01-09T09:00',
   })
-  assert.equal(see('anika').requests[0].outcome, 'No adjustment')
+  const offer = see('anika').roster[0].places[1]
+  assert.equal(offer.status, 'Offered')
+  assert.throws(
+    () => doAs('anika', 'choose', { place: offer.id, accept: true }),
+    /Schedule changed/,
+  )
+  assert.equal(see('anika').roster.length, 2)
+  doAs('anika', 'choose', { place: offer.id, accept: true, release: [offer.hits[0].id] })
+  assert.equal(see('anika').roster.length, 1)
+  assert.equal(see('anika').roster[0].places[1].status, 'Confirmed')
 })
-test('announcements go to the roster and are acknowledged by their owner only', (t) => {
-  const { see, doAs } = scenario(t)
-  const message = 'Meet at the south gate'
-  doAs('club', 'announce', { message })
-  const notice = see('dev').notices[0]
-  assert.equal(notice.message, message)
-  assert.ok(!see('anika').notices.some((n) => n.message === message))
-  doAs('anika', 'read', { id: notice.id })
-  assert.equal(see('dev').notices[0].seen, 0)
-  doAs('dev', 'read', { id: notice.id })
-  assert.equal(see('dev').notices[0].seen, 1)
+test('moving a session into and out of a clash reconciles the affected place', (t) => {
+  const { doAs, see } = scenario(t)
+  doAs('anika', 'join', open)
+  doAs('anika', 'join', { event: 6, mode: 'solo' })
+  const move = (day) =>
+    doAs('club', 'move', {
+      event: 6,
+      round: 6,
+      begins: day + 'T17:30',
+      ends: day + 'T19:00',
+      expires: '2027-01-08T17:00',
+    })
+  move('2027-01-08')
+  assert.equal(see('anika').roster.find((r) => r.event === 6).places[0].status, 'Resolve')
+  move('2027-01-11')
+  assert.equal(see('anika').roster.find((r) => r.event === 6).places[0].status, 'Confirmed')
+})
+test('changed teaching assignments, cancelled classes, and cancelled events recalculate evidence', (t) => {
+  const { doAs, see, scan } = arrival(t)
+  doAs('gate', 'scan', scan)
+  const edit = {
+    meeting: 2,
+    instructor: 'math',
+    day: '2027-01-08',
+    start: '15:00',
+    end: '17:00',
+    cancelled: false,
+  }
+  doAs('office', 'meeting', edit)
+  assert.ok(!see('faculty').classes.some((c) => c.id === 2))
+  assert.equal(see('math').classes[0].students.length, 2)
+  doAs('office', 'meeting', { ...edit, cancelled: true })
+  assert.equal(see('math').classes[0].students.length, 0)
+  doAs('club', 'cancel', { reason: 'Rain' })
+  assert.equal(see('math').classes[1].students.length, 0)
+  assert.throws(() => doAs('gate', 'scan', scan), /not accepting/)
+})
+test('overnight session carries original arrival into next date', (t) => {
+  const { doAs, see } = scenario(t)
+  const { event } = doAs('club', 'create', {
+    ...see('club').events[0],
+    minimum: 1,
+    maximum: 1,
+    title: 'Night',
+    day: '2027-01-08',
+    start: '16:00',
+    endDay: '2027-01-09',
+    end: '11:20',
+    deadline: '2027-01-08T17:00',
+  })
+  doAs('office', 'publish', { event, status: 'Live' })
+  doAs('anika', 'join', { event, mode: 'solo' })
+  const p = see('anika').roster[0].places[0]
+  doAs('gate', 'scan', { event, place: p.id, code: p.code, method: 'QR', confirmed: true })
+  const source = see('faculty').classes.at(-1).students[0].sources[0]
+  assert.equal(source.arrival, '2027-01-08T16:20')
+  assert.equal(source.ends, '2027-01-09T11:20')
 })

@@ -14,7 +14,7 @@ export function openStore(file = ':memory:') {
       id INTEGER PRIMARY KEY, owner TEXT REFERENCES people, club TEXT NOT NULL,
       title TEXT, category TEXT, art TEXT, venue TEXT, day TEXT, start TEXT, end TEXT,
       capacity INTEGER CHECK(capacity>0), minimum INTEGER, maximum INTEGER,
-      description TEXT, rules TEXT, contact TEXT, status TEXT, reason TEXT DEFAULT ''
+      description TEXT, rules TEXT, contact TEXT, status TEXT, reason TEXT DEFAULT '', mode TEXT DEFAULT 'In person',endDay TEXT,deadline TEXT
     );
     CREATE TABLE IF NOT EXISTS teams (
       id INTEGER PRIMARY KEY, event INTEGER REFERENCES events,
@@ -23,28 +23,44 @@ export function openStore(file = ':memory:') {
     );
     CREATE TABLE IF NOT EXISTS roster (
       id INTEGER PRIMARY KEY, event INTEGER REFERENCES events, student TEXT REFERENCES people,
-      team INTEGER, duty TEXT, start TEXT, end TEXT, present TEXT DEFAULT 'Unverified',
-      delegated INTEGER DEFAULT 0, UNIQUE(event,student),
+      team INTEGER, duty TEXT, start TEXT, end TEXT, UNIQUE(event,student),
       FOREIGN KEY(event,team) REFERENCES teams(event,id)
     );
-    CREATE TABLE IF NOT EXISTS sessions (
-      id INTEGER PRIMARY KEY, student TEXT REFERENCES people, course TEXT, kind TEXT,
-      day TEXT, start TEXT, end TEXT, instructor TEXT REFERENCES people,
-      UNIQUE(student,course,day,start)
+    CREATE TABLE IF NOT EXISTS meetings(
+      id INTEGER PRIMARY KEY, course TEXT, section TEXT, kind TEXT, day TEXT, start TEXT, end TEXT,
+      instructor TEXT REFERENCES people, cancelled INTEGER DEFAULT 0, segment TEXT
     );
-    CREATE TABLE IF NOT EXISTS requests (
-      id INTEGER PRIMARY KEY, registration INTEGER REFERENCES roster, session INTEGER REFERENCES sessions,
-      note TEXT, status TEXT, reason TEXT DEFAULT '', allowedStart TEXT, allowedEnd TEXT,
-      outcome TEXT, explanation TEXT, recorded INTEGER DEFAULT 0, correction TEXT,
-      UNIQUE(registration,session)
+    CREATE TABLE IF NOT EXISTS enrollments(
+      meeting INTEGER REFERENCES meetings, student TEXT REFERENCES people, PRIMARY KEY(meeting,student)
     );
+    CREATE TABLE IF NOT EXISTS rounds(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, event INTEGER REFERENCES events, label TEXT, venue TEXT,
+      begins TEXT, ends TEXT, mode TEXT, primaryRound INTEGER, revision INTEGER DEFAULT 1,
+      closed TEXT, published INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS places(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, registration INTEGER REFERENCES roster ON DELETE CASCADE,
+      round INTEGER REFERENCES rounds, begins TEXT, ends TEXT, status TEXT DEFAULT 'Confirmed',
+      expires TEXT, unique(registration,round)
+    );
+    CREATE TABLE IF NOT EXISTS scans(
+      id INTEGER PRIMARY KEY,place INTEGER UNIQUE REFERENCES places,
+      arrival TEXT,verifier TEXT REFERENCES people,method TEXT, revoked TEXT,reason TEXT
+    );
+    CREATE TABLE IF NOT EXISTS matches(
+      scan INTEGER REFERENCES scans, meeting INTEGER REFERENCES meetings,
+      begins TEXT, ends TEXT, active INTEGER, changed TEXT, PRIMARY KEY(scan,meeting)
+    );
+    CREATE TABLE IF NOT EXISTS invites(team INTEGER REFERENCES teams ON DELETE CASCADE,
+      student TEXT REFERENCES people, PRIMARY KEY(team,student));
+    CREATE TABLE IF NOT EXISTS config(clock TEXT,secret TEXT);
     CREATE TABLE IF NOT EXISTS notices (
       id INTEGER PRIMARY KEY, recipient TEXT REFERENCES people, event INTEGER REFERENCES events,
       message TEXT, seen INTEGER DEFAULT 0, created TEXT DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS history (
       id INTEGER PRIMARY KEY, actor TEXT REFERENCES people, event INTEGER REFERENCES events,
-      subject TEXT REFERENCES people, request INTEGER REFERENCES requests, detail TEXT,
+      subject TEXT REFERENCES people,  detail TEXT,
       created TEXT DEFAULT CURRENT_TIMESTAMP
     );`)
   const store = {

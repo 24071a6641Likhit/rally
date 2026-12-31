@@ -26,7 +26,12 @@ test('simultaneous HTTP joins cannot overfill a single remaining place', async (
   const codes = (await Promise.all(requests)).map((r) => r.status)
   assert.deepEqual(codes.sort(), [200, 409])
   assert.equal(db.one('SELECT count(*) n FROM roster WHERE event=6').n, 1)
-  const denied = await post('music', { action: 'close', event: 6 })
+  const race = await Promise.all([
+    post('arjun', { action: 'join', mode: 'open', team: 3, event: 3 }),
+    post('arjun', { action: 'join', mode: 'new', name: 'BB', event: 4 }),
+  ])
+  assert.deepEqual(race.map((r) => r.status).sort(), [200, 409])
+  const denied = await post('music', { action: 'cancel', event: 6, reason: 'test' })
   assert.equal(denied.status, 403)
   const bad = await post('lia', { action: 'join', mode: 'solo', event: '6' })
   assert.equal(bad.status, 400)

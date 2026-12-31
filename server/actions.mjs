@@ -1,6 +1,21 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { clashes, ready } from './read.mjs'
+import {
+  Problem,
+  check,
+  eligible,
+  clock,
+  checkIn,
+  place,
+  enforce,
+  conflicts,
+  rowsSQL,
+  reconcile,
+  reconcileChoices,
+} from './attendance.mjs'
+export { Problem }
+const mode = z.enum(['In person', 'Live online', 'Asynchronous'])
+const moment = z.iso.datetime({ local: true, precision: -1 }).refine((t) => t.length === 16)
 
 const required = (max = 500) => z.string().trim().min(1).max(max)
 const id = z.number().int().positive()
@@ -12,6 +27,9 @@ const eventForm = z.object({
   category: z.enum(['Technical', 'Cultural', 'Sports', 'Workshop']),
   art: z.enum(['cosmos', 'sonic', 'build', 'court', 'orbit', 'light', 'ink']),
   day,
+  endDay: day.optional(),
+  deadline: moment.optional(),
+  mode: mode.default('In person'),
   start: time,
   end: time,
   capacity: id.max(5000),
@@ -28,7 +46,7 @@ const schemas = {
   publish: z.object({ event: id, status: z.enum(['Live', 'Changes', 'Rejected']), reason: text }),
   join: z.object({
     event: id,
-    mode: z.enum(['solo', 'new', 'open', 'code']),
+    mode: z.enum(['solo', 'new', 'open', 'code', 'invite']),
     name: text,
     need: text,
     team: id.optional(),
@@ -43,69 +61,62 @@ const schemas = {
     start: time,
     end: time,
   }),
-  delegate: z.object({ event: id, enabled: z.boolean() }),
-  session: z.object({
-    course: required(90),
-    kind: z.enum(['Lecture', 'Lab', 'Quiz', 'Exam', 'Tutorial']),
+  scan: z.object({
+    event: id,
+    place: id,
+    code: text,
+    confirmed: z.boolean(),
+    method: z.enum(['QR', 'Staffed desk']),
+    reason: text,
+  }),
+  revoke: z.object({ event: id, scan: id, reason: required() }),
+  end: z.object({ event: id, round: id }),
+  cancel: z.object({ event: id, reason: required() }),
+  advance: z.object({ now: moment }),
+  meeting: z.object({
+    meeting: id,
     day,
     start: time,
     end: time,
+    cancelled: z.boolean(),
+    instructor: required(50),
   }),
-  submit: z.object({ event: id, note: required() }),
-  bulk: z.object({ event: id, note: required() }),
-  decide: z.object({
-    request: id,
-    status: z.enum(['Approved', 'Partial', 'Changes', 'Rejected']),
-    reason: text,
-    start: time.optional(),
-    end: time.optional(),
+  invite: z.object({ event: id, team: id, student: required(30) }),
+  decline: z.object({ event: id, team: id }),
+  addRound: z.object({
+    event: id,
+    label: required(60),
+    begins: moment,
+    ends: moment,
+    mode,
+    venue: required(80),
   }),
-  close: z.object({ event: id }),
-  verify: z.object({ event: id, registration: id, status: z.enum(['Present', 'Absent']) }),
-  result: z.object({
-    request: id,
-    outcome: z.enum([
-      'Attendance granted',
-      'Session excluded',
-      'Authorized absence',
-      'Make-up session',
-      'No adjustment',
-    ]),
-    explanation: required(),
-  }),
-  record: z.object({ request: id }),
-  correct: z.object({ request: id, note: required() }),
+  shortlist: z.object({ event: id, round: id, registrations: z.array(id).min(1), expires: moment }),
+  move: z.object({ event: id, round: id, begins: moment, ends: moment, expires: moment }),
+  choose: z.object({ event: id, place: id, accept: z.boolean(), release: z.array(id).default([]) }),
   announce: z.object({ event: id, message: required() }),
   read: z.object({ id }),
 }
-export class Problem extends Error {
-  constructor(message, status = 400) {
-    super(message)
-    this.status = status
-  }
-}
-function check(ok, msg = 'This action is unavailable for this account.', status = 403) {
-  if (!ok) throw new Problem(msg, status)
-}
 export function mutate(store, actor, body) {
+  const response = apply(store, actor, body)
+  reconcileChoices(store)
+  reconcile(store)
+  return response
+}
+function apply(store, actor, body) {
   const { all, one, run } = store
   const action = body?.action
   check(Object.hasOwn(schemas, action), 'Unknown action', 400)
   const b = schemas[action].parse(body)
   const who = actor.id
   const role = (expected) => check(actor.role === expected)
-  const q =
-    b.request &&
-    one(
-      `SELECT a.*,r.student,r.event,r.present,s.instructor,
-    max(r.start,s.start) lo,min(r.end,s.end) hi
-    FROM requests a JOIN roster r ON a.registration=r.id JOIN sessions s ON s.id=a.session WHERE a.id=?`,
-      b.request,
-    )
-  if (b.request) check(q, 'Request not found.', 404)
-  let event = b.event || q?.event
+  const now = clock(store)
+  let event = b.event
   const e = event && one('SELECT * FROM events WHERE id=?', event)
   if (event) check(e, 'Event not found.', 404)
+  const slot = event && one('SELECT * FROM rounds WHERE event=? AND primaryRound=1', event)
+  const round = b.round && one('SELECT * FROM rounds WHERE event=? AND id=?', event, b.round)
+  if (b.round) check(round && !round.closed, 'Session unavailable.', 409)
   const owns = () => {
     role('Organizer')
     check(e.owner === who)
@@ -113,13 +124,12 @@ export function mutate(store, actor, body) {
   const live = () => check(e.status === 'Live', 'This event is not accepting changes.', 409)
   const valid = () =>
     check(b.start < b.end, 'End time must follow start time on the same day.', 400)
-  const log = (detail, subject = null, request = null) =>
+  const log = (detail, subject = null) =>
     run(
-      'INSERT INTO history(actor,event,subject,request,detail) VALUES(?,?,?,?,?)',
+      'INSERT INTO history(actor,event,subject,detail) VALUES(?,?,?,?)',
       who,
-      event,
+      event || null,
       subject,
-      request,
       detail,
     )
   const notify = (recipient, message) => {
@@ -131,7 +141,8 @@ export function mutate(store, actor, body) {
       notify(r.student, message),
     )
   const myRow = () => one('SELECT * FROM roster WHERE student=? AND event=?', who, event)
-  const hasCases = (r) => one('SELECT id FROM requests WHERE registration=?', r.id)
+  const locked = (r) =>
+    one('SELECT a.id FROM scans a JOIN places p ON p.id=a.place WHERE p.registration=?', r.id)
   const enrolled = () => {
     role('Student')
     const r = myRow()
@@ -144,7 +155,8 @@ export function mutate(store, actor, body) {
       'This event has filled up.',
       409,
     )
-  const changed = () => check(!q.outcome, 'The academic decision has already been recorded.', 409)
+  const registrationOpen = () =>
+    check(slot && !slot.closed && now < (e.deadline || slot.ends), 'Registration has closed.', 409)
   switch (action) {
     case 'read':
       run('UPDATE notices SET seen=1 WHERE id=? AND recipient=?', b.id, who)
@@ -152,7 +164,14 @@ export function mutate(store, actor, body) {
     case 'create':
     case 'revise': {
       role('Organizer')
-      valid()
+      b.endDay ||= b.day
+      check(b.day + 'T' + b.start < b.endDay + 'T' + b.end, 'End must be after the start.', 400)
+      b.deadline ||= b.endDay + 'T' + b.end
+      check(
+        now < b.deadline && b.deadline <= b.endDay + 'T' + b.end,
+        'Choose a future deadline by the end of the session.',
+        400,
+      )
       check(b.minimum <= b.maximum && b.maximum <= b.capacity, 'Check team size and capacity.', 400)
       const fields = [
         'title',
@@ -160,6 +179,9 @@ export function mutate(store, actor, body) {
         'art',
         'venue',
         'day',
+        'endDay',
+        'deadline',
+        'mode',
         'start',
         'end',
         'capacity',
@@ -186,6 +208,15 @@ export function mutate(store, actor, body) {
           event,
         )
       }
+      run('DELETE FROM rounds WHERE event=?', event)
+      run(
+        "INSERT INTO rounds(event,label,venue,begins,ends,mode,primaryRound,published) VALUES(?,'Main session',?,?,?,?,1,1)",
+        event,
+        b.venue,
+        b.day + 'T' + b.start,
+        b.endDay + 'T' + b.end,
+        b.mode,
+      )
       log('Submitted for event approval')
       notify('office', 'New event proposal for review.')
       return { event }
@@ -198,36 +229,12 @@ export function mutate(store, actor, body) {
       notify(e.owner, 'Event review · ' + b.status + ' ' + b.reason)
       log('Event review · ' + b.status + ' ' + b.reason)
       return
-    case 'session': {
-      role('Student')
-      valid()
-      check(
-        !one(
-          'SELECT 1 FROM sessions WHERE student=? AND course=? AND day=? AND start=?',
-          who,
-          b.course,
-          b.day,
-          b.start,
-        ),
-        'That class already exists.',
-        409,
-      )
-      run(
-        'INSERT INTO sessions(student,course,kind,day,start,end,instructor) VALUES(?,?,?,?,?,?,?)',
-        who,
-        b.course,
-        b.kind,
-        b.day,
-        b.start,
-        b.end,
-        'faculty',
-      )
-      return
-    }
     case 'join': {
       role('Student')
       live()
       check(!myRow(), 'You already have a place in this event.', 409)
+      registrationOpen()
+      enforce(store, who, { ...slot, id: 0 })
       capacity()
       let team = null
       if (e.maximum === 1) check(b.mode === 'solo', 'This is an individual event.', 400)
@@ -256,8 +263,15 @@ export function mutate(store, actor, body) {
         const t =
           b.mode === 'open' && b.team
             ? one('SELECT * FROM teams WHERE event=? AND id=? AND public=1', event, b.team)
-            : b.mode === 'code' &&
-              one('SELECT * FROM teams WHERE event=? AND code=?', event, b.code.toUpperCase())
+            : b.mode === 'invite' && b.team
+              ? one(
+                  'SELECT t.* FROM invites i JOIN teams t ON t.id=i.team WHERE i.student=? AND t.event=? AND t.id=?',
+                  who,
+                  event,
+                  b.team,
+                )
+              : b.mode === 'code' &&
+                one('SELECT * FROM teams WHERE event=? AND code=?', event, b.code.toUpperCase())
         check(t, 'Enter a valid invite code or select an open team.', 400)
         team = t.id
         check(
@@ -275,21 +289,23 @@ export function mutate(store, actor, body) {
         e.start,
         e.end,
       )
+      place(store, myRow(), slot)
+      run(
+        'DELETE FROM invites WHERE student=? AND team IN (SELECT id FROM teams WHERE event=?)',
+        who,
+        event,
+      )
       log('Registered', who)
       return
     }
     case 'leave': {
       live()
       const r = enrolled()
-      check(
-        !hasCases(r),
-        'A submitted request locks your registration. Contact the organizer.',
-        409,
-      )
+      check(!locked(r), 'Check-in history locks this registration.', 409)
       const rest = all('SELECT * FROM roster WHERE team=? AND student<>? ORDER BY id', r.team, who)
       check(
-        rest.length >= e.minimum || !rest.some(hasCases),
-        'Leaving would invalidate a teammate’s request.',
+        rest.length >= e.minimum || !rest.some(locked),
+        'A teammate has checked in. Contact the club.',
         409,
       )
       run('DELETE FROM roster WHERE id=?', r.id)
@@ -305,12 +321,6 @@ export function mutate(store, actor, body) {
       log('Withdrew', who)
       return
     }
-    case 'delegate': {
-      live()
-      const r = enrolled()
-      run('UPDATE roster SET delegated=? WHERE id=?', Number(b.enabled), r.id)
-      return
-    }
     case 'duty': {
       owns()
       live()
@@ -318,15 +328,9 @@ export function mutate(store, actor, body) {
       check(one("SELECT id FROM people WHERE id=? AND role='Student'", b.student))
       const r = one('SELECT * FROM roster WHERE event=? AND student=?', event, b.student)
       if (r) {
-        check(!hasCases(r), 'This duty already has an academic request.', 409)
+        check(!locked(r), 'Already checked in.', 409)
         check(!r.team || b.duty === 'Participant', 'Team members keep their participant role.', 409)
-        run(
-          'UPDATE roster SET duty=?,start=?,end=?,delegated=0 WHERE id=?',
-          b.duty,
-          b.start,
-          b.end,
-          r.id,
-        )
+        run('UPDATE roster SET duty=?,start=?,end=? WHERE id=?', b.duty, b.start, b.end, r.id)
       } else {
         check(b.duty !== 'Participant', 'Students register themselves as participants.', 400)
         capacity()
@@ -339,6 +343,10 @@ export function mutate(store, actor, body) {
           b.end,
         )
       }
+      check(!slot.closed, 'Session closed.', 409)
+      const dutyRow = one('SELECT * FROM roster WHERE event=? AND student=?', event, b.student)
+      run('DELETE FROM places WHERE registration=? AND round=?', dutyRow.id, slot.id)
+      place(store, dutyRow, { ...slot, begins: e.day + 'T' + b.start, ends: e.day + 'T' + b.end })
       notify(
         b.student,
         'Duty assigned · ' + b.duty + ' ' + b.start + '–' + b.end + '. Review any conflicts.',
@@ -346,156 +354,244 @@ export function mutate(store, actor, body) {
       log(b.duty + ' ' + b.start + '–' + b.end, b.student)
       return
     }
-    case 'submit':
-    case 'bulk': {
+    case 'invite': {
       live()
-      let rows
-      if (action === 'bulk') {
-        owns()
-        rows = all('SELECT * FROM roster WHERE event=? AND delegated=1', event)
-      } else rows = [enrolled()]
-      let count = 0
-      for (const row of rows) {
-        if (!ready(store, row)) continue
-        for (const s of clashes(store, row)) {
-          const old = one('SELECT * FROM requests WHERE registration=? AND session=?', row.id, s.id)
-          if (old && (old.status !== 'Changes' || action === 'bulk')) continue
-          if (old)
-            run("UPDATE requests SET note=?,status='Pending',reason='' WHERE id=?", b.note, old.id)
-          const request =
-            old?.id ||
-            run(
-              "INSERT INTO requests(registration,session,note,status) VALUES(?,?,?,'Pending')",
-              row.id,
-              s.id,
-              b.note,
-            )
-          log('Submitted · ' + b.note, row.student, request)
-          if (action === 'bulk')
-            notify(row.student, 'Your coordinator submitted a request for ' + s.course + '.')
-          count++
-        }
-      }
-      check(count, 'No new eligible conflicts to submit.', 409)
-      notify('office', count + ' session request(s) awaiting review.')
-      return { count }
-    }
-    case 'decide': {
-      role('Reviewer')
-      check(q.status === 'Pending', 'A reviewer already processed this request.', 409)
-      check(b.status === 'Approved' || b.reason, 'Add a reason for this decision.', 400)
-      let lo = null,
-        hi = null
-      if (b.status === 'Approved') {
-        lo = q.lo
-        hi = q.hi
-      }
-      if (b.status === 'Partial') {
-        valid()
-        check(
-          b.start >= q.lo && b.end <= q.hi && (b.start !== q.lo || b.end !== q.hi),
-          'Select a shorter interval within the overlap.',
-          400,
-        )
-        lo = b.start
-        hi = b.end
-      }
-      run(
-        'UPDATE requests SET status=?,reason=?,allowedStart=?,allowedEnd=? WHERE id=?',
-        b.status,
-        b.reason,
-        lo,
-        hi,
-        q.id,
+      registrationOpen()
+      const r = enrolled()
+      check(r.team === b.team && one('SELECT id FROM teams WHERE id=? AND captain=?', b.team, who))
+      check(
+        b.student !== who && one("SELECT id FROM people WHERE id=? AND role='Student'", b.student),
+        'Choose a student.',
+        400,
       )
-      const decision = b.status + (lo ? ' ' + lo + '–' + hi : '')
-      log('Permission · ' + decision + ' ' + b.reason, q.student, q.id)
-      notify(q.student, 'Permission · ' + decision + ' ' + b.reason)
+      check(
+        !one('SELECT id FROM roster WHERE event=? AND student=?', event, b.student),
+        'Already on this roster.',
+        409,
+      )
+      check(
+        !one('SELECT * FROM invites WHERE team=? AND student=?', b.team, b.student),
+        'Invitation already pending.',
+        409,
+      )
+      run('INSERT INTO invites VALUES(?,?)', b.team, b.student)
       notify(
-        e.owner,
-        one('SELECT name FROM people WHERE id=?', q.student).name + ' · permission ' + decision,
+        b.student,
+        actor.name + ' invited you to join a team. Review your schedule before accepting.',
       )
-      if (lo)
-        notify(
-          q.instructor,
-          'Approved conflict · ' + lo + '–' + hi + '. Review the course session.',
-        )
       return
     }
-    case 'close':
+    case 'decline':
+      role('Student')
+      run(
+        'DELETE FROM invites WHERE student=? AND team=? AND team IN (SELECT id FROM teams WHERE event=?)',
+        who,
+        b.team,
+        event,
+      )
+      return
+    case 'scan': {
+      live()
+      const result = checkIn(store, actor, e, b)
+      log(result.message + ' · place ' + b.place)
+      return result
+    }
+    case 'revoke': {
+      owns()
+      const scan = one(
+        'SELECT a.*,r.student FROM scans a JOIN places p ON a.place=p.id JOIN roster r ON r.id=p.registration WHERE a.id=? AND r.event=? AND a.revoked IS NULL',
+        b.scan,
+        event,
+      )
+      check(scan, 'Arrival unavailable.', 409)
+      run('UPDATE scans SET revoked=?,reason=? WHERE id=?', now, b.reason, b.scan)
+      log('Revoked ' + b.scan + ' · ' + b.reason, scan.student)
+      notify(scan.student, 'Your arrival was corrected. Contact the club for details.')
+      return
+    }
+    case 'end':
       owns()
       live()
+      check(now >= round.begins, 'This session has not started.', 409)
+      run('UPDATE rounds SET closed=? WHERE id=?', now, round.id)
+      if (!one('SELECT id FROM rounds WHERE event=? AND closed IS NULL', event))
+        run("UPDATE events SET status='Ended' WHERE id=?", event)
+      log('Ended ' + round.label + ' at ' + now)
+      broadcast(round.label + ' ended at ' + now.slice(11) + ' IST.')
+      return
+    case 'cancel':
+      owns()
+      live()
+      run("UPDATE events SET status='Cancelled' WHERE id=?", event)
+      run(
+        "UPDATE places SET status='Cancelled' WHERE round IN (SELECT id FROM rounds WHERE event=?)",
+        event,
+      )
+      run('UPDATE rounds SET closed=COALESCE(closed,?) WHERE event=?', now, event)
+      log('Cancelled · ' + b.reason)
+      broadcast('Event cancelled · ' + b.reason)
+      return
+    case 'advance':
+      role('Reviewer')
+      check(b.now > now, 'The shared demo clock can only move forward.', 409)
+      run('UPDATE config SET clock=?', b.now)
+      log('Demo clock advanced to ' + b.now)
+      return
+    case 'meeting':
+      role('Reviewer')
+      valid()
+      check(
+        one("SELECT id FROM people WHERE role='Instructor' AND id=?", b.instructor) &&
+          one('SELECT id FROM meetings WHERE id=?', b.meeting),
+      )
+      run(
+        'UPDATE meetings SET day=?,start=?,end=?,cancelled=?,instructor=? WHERE id=?',
+        b.day,
+        b.start,
+        b.end,
+        Number(b.cancelled),
+        b.instructor,
+        b.meeting,
+      )
+      log('Updated meeting ' + b.meeting + ' · ' + JSON.stringify(b))
+      return
+    case 'addRound':
+      owns()
+      live()
+      check(
+        b.begins >= slot.ends && b.begins > now && b.ends > b.begins,
+        'Choose a later round after the first session.',
+        400,
+      )
+      run(
+        'INSERT INTO rounds(event,label,venue,begins,ends,mode,primaryRound) VALUES(?,?,?,?,?,?,0)',
+        event,
+        b.label,
+        b.venue,
+        b.begins,
+        b.ends,
+        b.mode,
+      )
+      broadcast('New session · ' + b.label + ' · ' + b.begins)
+      log('Added ' + b.label)
+      return
+    case 'shortlist': {
+      owns()
+      live()
+      check(
+        !round.primaryRound && !round.published && b.expires > now && b.expires <= round.begins,
+        'Check the selection and response deadline.',
+        409,
+      )
+      const roster = all('SELECT * FROM roster WHERE event=?', event)
+      const chosen = roster.filter((r) => b.registrations.includes(r.id))
+      check(chosen.length === new Set(b.registrations).size, 'Invalid shortlist.', 409)
+      for (const r of roster) {
+        if (!chosen.some((c) => c.id === r.id || (r.team && c.team === r.team))) continue
+        check(eligible(store, r), 'A selected team is still forming.', 409)
+        place(store, r, round, 'Offered', b.expires)
+        notify(r.student, 'Shortlisted for ' + round.label + '. Choose by ' + b.expires + ' IST.')
+      }
+      run('UPDATE rounds SET published=1 WHERE id=?', round.id)
+      log('Published shortlist ' + round.id)
+      return
+    }
+    case 'move': {
+      owns()
+      live()
+      check(
+        b.begins > now && b.begins < b.ends && b.expires > now && b.expires <= b.begins,
+        'Set a response deadline before the new start.',
+        400,
+      )
+      check(
+        !one('SELECT a.id FROM scans a JOIN places p ON p.id=a.place WHERE p.round=?', round.id),
+        'Arrivals already exist. Use early end instead.',
+        409,
+      )
       check(
         !one(
-          `SELECT 1 FROM requests a JOIN roster r ON a.registration=r.id
-        WHERE r.event=? AND a.status IN ('Pending','Changes')`,
-          event,
+          "SELECT p.id FROM places p JOIN roster r ON p.registration=r.id WHERE p.round=? AND r.duty!='Participant'",
+          round.id,
         ),
-        'Resolve outstanding permission requests before closing the demo.',
+        'Reassign customized shifts before moving this session.',
         409,
       )
-      run("UPDATE events SET status='Ended' WHERE id=?", event)
-      broadcast('Event ended. The club can now confirm participation.')
-      log('Ended event')
-      return
-    case 'verify': {
-      owns()
-      check(e.status === 'Ended', 'End the event before verifying attendance.', 409)
-      const r = one('SELECT * FROM roster WHERE id=? AND event=?', b.registration, event)
-      check(r && ready(store, r), 'Ineligible registration.', 409)
-      check(
-        !one('SELECT id FROM requests WHERE registration=? AND outcome IS NOT NULL', r.id),
-        'A course decision has already been issued.',
-        409,
+      run(
+        'UPDATE rounds SET begins=?,ends=?,revision=revision+1 WHERE id=?',
+        b.begins,
+        b.ends,
+        round.id,
       )
-      run('UPDATE roster SET present=? WHERE id=?', b.status, r.id)
-      log('Participation · ' + b.status, r.student)
-      notify(r.student, 'Participation · ' + b.status)
-      for (const a of all(
-        'SELECT * FROM requests WHERE registration=? AND allowedStart IS NOT NULL',
-        r.id,
-      )) {
-        log('Participation · ' + b.status, r.student, a.id)
-        notify(
-          one('SELECT instructor FROM sessions WHERE id=?', a.session).instructor,
-          'Participation verified · ' + b.status,
+      if (round.primaryRound) {
+        run(
+          'UPDATE events SET day=?,endDay=?,start=?,end=?,deadline=min(coalesce(deadline,?),?) WHERE id=?',
+          b.begins.slice(0, 10),
+          b.ends.slice(0, 10),
+          b.begins.slice(11),
+          b.ends.slice(11),
+          b.ends,
+          b.ends,
+          event,
+        )
+        run(
+          'UPDATE roster SET start=?,end=? WHERE event=?',
+          b.begins.slice(11),
+          b.ends.slice(11),
+          event,
         )
       }
+      run('UPDATE places SET begins=?,ends=? WHERE round=?', b.begins, b.ends, round.id)
+      for (const p of all(
+        rowsSQL + " WHERE p.round=? AND p.status IN ('Confirmed','Resolve')",
+        round.id,
+      )) {
+        if (conflicts(store, p.student, p).length)
+          run("UPDATE places SET status='Resolve',expires=? WHERE id=?", b.expires, p.id)
+      }
+      broadcast(round.label + ' moved to ' + b.begins + '. Check My schedule.')
+      log('Moved session ' + round.id + ' to ' + b.begins)
       return
     }
-    case 'result':
-      role('Instructor')
-      check(q.instructor === who && q.allowedStart)
-      check(
-        q.present === 'Present' || (q.present === 'Absent' && b.outcome === 'No adjustment'),
-        'Check participation before deciding.',
-        409,
+    case 'choose': {
+      const row = enrolled()
+      live()
+      const p = one(
+        rowsSQL + " WHERE p.id=? AND p.registration=? AND p.status IN ('Offered','Resolve')",
+        b.place,
+        row.id,
       )
-      if (!q.correction) changed()
+      check(p && !p.closed && now < p.expires, 'Choice expired or already resolved.', 409)
+      if (b.accept) {
+        const hits = conflicts(store, who, p)
+        check(
+          hits.length === b.release.length && hits.every((x) => b.release.includes(x.id)),
+          'Schedule changed. Review the clashes again.',
+          409,
+        )
+        for (const hit of hits) {
+          check(
+            !one('SELECT id FROM scans WHERE place=?', hit.id),
+            'An existing check-in prevents switching.',
+            409,
+          )
+          if (hit.primaryRound) {
+            check(hit.event !== event, 'Cannot drop the qualifying session.', 409)
+            apply(store, actor, { action: 'leave', event: hit.event })
+          } else run("UPDATE places SET status='Declined' WHERE id=?", hit.id)
+        }
+        enforce(store, who, p)
+      }
+      if (!b.accept && p.primaryRound) return apply(store, actor, { action: 'leave', event })
       run(
-        'UPDATE requests SET outcome=?,explanation=?,recorded=?,correction=NULL WHERE id=?',
-        b.outcome,
-        b.explanation,
-        Number(b.outcome === 'No adjustment'),
-        q.id,
+        'UPDATE places SET status=?,expires=NULL WHERE id=?',
+        b.accept ? 'Confirmed' : 'Declined',
+        p.id,
       )
-      log(b.outcome + ' · ' + b.explanation, q.student, q.id)
-      notify(q.student, 'Course decision · ' + b.outcome + '.')
+      log('Round choice ' + b.place + ' · ' + b.accept, who)
+      notify(e.owner, actor.name + ' ' + (b.accept ? 'accepted ' : 'declined ') + p.label)
       return
-    case 'record':
-      role('Instructor')
-      check(q.instructor === who && q.outcome && !q.recorded && !q.correction)
-      run('UPDATE requests SET recorded=1 WHERE id=?', q.id)
-      log('Instructor confirmed external record update', q.student, q.id)
-      notify(q.student, 'Instructor confirmed the academic record update.')
-      return
-    case 'correct':
-      role('Student')
-      check(q.student === who && q.outcome && !q.correction)
-      run('UPDATE requests SET correction=? WHERE id=?', b.note, q.id)
-      log('Correction requested · ' + b.note, who, q.id)
-      notify(q.instructor, 'Correction requested · ' + actor.name)
-      return
+    }
     case 'announce':
       owns()
       check(['Live', 'Ended'].includes(e.status))
