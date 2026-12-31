@@ -1067,7 +1067,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
               </div>
             )}
             <button
-              className="btn"
+              className="btn registration-action"
               disabled={preview || (!row && (!e.available || e.taken >= e.capacity))}
               onClick={() => go('Registration')}
             >

@@ -25,6 +25,9 @@
 .staff {
   min-height: 100vh;
 }
+.campus {
+  --paper: #fdfdfd;
+}
 * {
   scrollbar-color: #bec9da transparent;
 }
@@ -85,6 +88,9 @@ input::file-selector-button {
 header {
   background: #fff;
   border-bottom: 1px solid var(--border);
+}
+.campus > header {
+  background: #f7f7f8;
 }
 .topbar,
 .staff .topbar {
@@ -796,6 +802,10 @@ img.print.court:not(.custom) {
 .factTop .btn {
   justify-content: space-between;
   min-height: 46px;
+}
+.site .registration-action,
+.site .registration-action:hover:not(:disabled) {
+  background: #345681;
 }
 .statsList {
   gap: 12px;
