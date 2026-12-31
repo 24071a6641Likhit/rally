@@ -6,10 +6,22 @@ Rally brings event discovery, team formation and verified arrivals into one camp
 
 ## Run locally
 
-Install Node.js 24 and npm. From the directory containing this README, run
+Install Git, Node.js 24 and npm. On a new computer, clone the repository and start the development server.
+
+```sh
+git clone https://github.com/24071a6641Likhit/rally.git
+cd rally
+npm ci
+npm run dev
+```
+
+Git transfers the source and seed data. Each computer gets its own database and bookmarks. Before committing on another computer, check your Git author email with `git config user.email`. Use your GitHub no-reply address if you want to keep your personal address private.
+
+For an existing checkout, stop the development server and run the following from the repository root to test and serve the production build.
 
 ```sh
 npm ci
+npm test
 npm run build
 npm start
 ```
@@ -57,7 +69,7 @@ Socket.IO signals a change and each tab refreshes its own view. Polling provides
 
 This build uses a selectable demo identity, a simulated clock and seeded enrollment records. It has no campus sign-in, live timetable integration or academic record writeback. Real use would require verified identities and role assignments, institution-approved data access and retention rules, and a production deployment. The local scripts do not publish the repository or app.
 
-See the [target product specification](PRODUCT.md) for the broader design and the [v1 brief](PROTOTYPE-v1.md) for the historical approval workflow.
+See the [roadmap](ROADMAP.md) for remaining work, the [development guide](AGENTS.md) for code and testing conventions, the [product specification](PRODUCT.md) for the broader design and the [v1 brief](PROTOTYPE-v1.md) for the historical approval workflow.
 
 ## Credits
 
