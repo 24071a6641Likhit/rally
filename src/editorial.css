@@ -683,9 +683,12 @@ img.print.court:not(.custom) {
   align-items: start;
   padding-top: 33px;
 }
+.siteSingle {
+  max-width: 760px;
+  padding-top: 33px;
+}
 .reading,
 .reading section,
-.reading .timeline,
 .factTop,
 .scheduleSummary,
 .repeat {
@@ -699,9 +702,7 @@ img.print.court:not(.custom) {
   gap: 24px;
 }
 .reading > section {
-  border-top: 1px solid var(--border);
-  padding-top: 27px;
-  margin-top: 6px;
+  margin-top: 12px;
 }
 .reading .eyebrow {
   color: var(--primary);
@@ -763,12 +764,10 @@ img.print.court:not(.custom) {
 .tagList {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 6px 14px;
 }
 .tagList span {
-  border: 1px solid #bec9da;
-  padding: 5px 10px;
-  color: #39475b;
+  color: var(--muted);
 }
 .factsheet {
   border: 1px solid #bec9da;
@@ -817,8 +816,16 @@ img.print.court:not(.custom) {
 .factGrid dt {
   color: var(--muted);
 }
-.factSchedule .link {
-  margin-top: 12px;
+.overviewFaq summary,
+.roundInstructions summary {
+  cursor: pointer;
+}
+.overviewFaq .rich,
+.roundInstructions .rich {
+  margin-top: 6px;
+}
+.roundInstructions {
+  margin-top: 4px;
 }
 .factGrid {
   display: grid;
@@ -839,14 +846,6 @@ img.print.court:not(.custom) {
   width: 48px;
   height: 48px;
   object-fit: contain;
-}
-.timeline > div {
-  border-left: 2px solid #8999af;
-  padding-left: 17px;
-}
-.timeline p,
-.timeline .rich p {
-  font-size: 14px;
 }
 
 .studioHead {
@@ -1209,9 +1208,6 @@ img.print.court:not(.custom) {
   .posterCopy .eyebrow {
     font-size: 10px;
   }
-  .reading > section {
-    padding-top: 22px;
-  }
 }
 @media (max-width: 570px) {
   .posters {
@@ -1358,12 +1354,6 @@ img.print.court:not(.custom) {
   text-wrap: balance;
 }
 @media (max-width: 760px) {
-  .readingFirst .factsheet {
-    order: 1;
-  }
-  .readingFirst .reading {
-    order: 0;
-  }
   .coverInk .eyebrow {
     overflow-wrap: anywhere;
   }

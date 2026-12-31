@@ -424,52 +424,34 @@ function remaining(now: string, end: string) {
     'm'
   )
 }
-function Schedule({ e, compact = false }: { e: Event; compact?: boolean }) {
+function Schedule({ e }: { e: Event }) {
   const cfg = e.site
   return (
-    <div className={compact ? 'scheduleSummary' : 'timeline'}>
-      {!compact && cfg.opens && (
-        <div>
-          <b>Registration opens</b>
-          <p>{instant(cfg.opens)}</p>
-        </div>
-      )}
-      {!compact && (
-        <div>
-          <b>Registration deadline</b>
-          <p>{instant(deadline(e))}</p>
-        </div>
-      )}
-      {e.rounds.map((s, i) => (
-        <div key={s.id}>
-          <b>
-            {s.label}{' '}
-            {s.closed ? ' · Ended' : i > 0 && (s.published ? ' · Shortlisted' : ' · If selected')}
-          </b>
-          <p>
-            {range(s)}
-            {compact ? ' IST' : ' · ' + s.mode + ' · ' + s.venue}
-          </p>
-          {!compact && (
-            <Rich
-              text={
-                s.primaryRound
-                  ? cfg.instructions
-                  : s.instructions || cfg.stages.find((a) => a.name === s.label)?.detail || ''
-              }
-            />
-          )}
-          {!compact && !!s.hits?.length && !s.published && (
-            <small>Possible overlap with {s.hits.map((x) => x.title).join(', ')}</small>
-          )}
-        </div>
-      ))}
-      {!compact && cfg.submissions && cfg.submitBy && (
-        <div>
-          <b>Submission deadline</b>
-          <p>{instant(cfg.submitBy)}</p>
-        </div>
-      )}
+    <div className="scheduleSummary">
+      {e.rounds.map((s, i) => {
+        const instructions = s.primaryRound
+          ? cfg.instructions
+          : s.instructions || cfg.stages.find((a) => a.name === s.label)?.detail
+        return (
+          <div key={s.id}>
+            <b>
+              {s.label}{' '}
+              {s.closed ? ' · Ended' : i > 0 && (s.published ? ' · Shortlisted' : ' · If selected')}
+            </b>
+            <p>{range(s)} IST</p>
+            <p>{[s.mode, s.venue].filter(Boolean).join(' · ')}</p>
+            {instructions && (
+              <details className="roundInstructions">
+                <summary>Session instructions</summary>
+                <Rich text={instructions} />
+              </details>
+            )}
+            {!!s.hits?.length && !s.published && (
+              <small>Possible overlap with {s.hits.map((x) => x.title).join(', ')}</small>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -477,7 +459,7 @@ function FAQs({ e }: { e: Event }) {
   return (
     <>
       {e.site.faqs.map((f, i) => (
-        <details key={i} className="box">
+        <details key={i} className="overviewFaq">
           <summary>{f.name}</summary>
           <Rich text={f.detail} />
         </details>
@@ -562,7 +544,7 @@ function Overview({ e }: { e: Event }) {
         <section>
           <h2>Prizes & rewards</h2>
           {s.awards.map((a, i) => (
-            <div className="box" key={i}>
+            <div key={i}>
               <div className="row apart">
                 <strong>{a.name}</strong>
                 {a.amount > 0 && <h3>{formatMoney(a.amount, a.currency)}</h3>}
@@ -847,17 +829,15 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
   }, [])
-  const tabs = ['Overview', 'Schedule', 'Rules']
+  const tabs = ['Overview', 'Rules']
   if (s.participants) tabs.push('Participants')
   if (row?.ready && row.duty === 'Participant' && s.submissions) tabs.push('My submissions')
   if (s.resourceGuide || s.resources.length) tabs.push('Resources')
   if (e.gallery.length) tabs.push('Project gallery')
   const updates = e.posts.filter((x) => x.kind === 'Update')
   if (s.updates && updates.length) tabs.push('Updates')
-  if (s.discussion && !preview) tabs.push('Discussions')
   if (e.released && s.leaderboard && e.results.length) tabs.push('Leaderboard')
   if (e.released && e.results.length) tabs.push('Results')
-  if (s.faqs.length) tabs.push('FAQs')
   const tab =
     tabs.includes(current) || (!preview && current === 'Registration') ? current : 'Overview'
   function go(t: string) {
@@ -955,7 +935,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
           </button>
         ))}
       </div>
-      <div className={'siteColumns ' + (tab !== 'Overview' ? 'readingFirst' : '')}>
+      <div className={tab === 'Overview' ? 'siteColumns' : 'siteSingle'}>
         <article className="reading">
           {tab === 'Overview' ? (
             <>
@@ -977,7 +957,6 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
                 </button>
                 <h2>{tab === 'Registration' && row ? 'My registration' : tab}</h2>
               </div>
-              {tab === 'Schedule' && <Schedule e={e} />}
               {tab === 'Rules' && (
                 <>
                   <Rich text={e.rules} />
@@ -1000,7 +979,6 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
                   ))}
                 </>
               )}
-              {tab === 'FAQs' && <FAQs e={e} />}
               {tab === 'Resources' && <Resources e={e} />}
               {tab === 'Updates' &&
                 updates.map((x) => (
@@ -1034,7 +1012,6 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
                     <Rich text={p.summary} />
                   </section>
                 ))}
-              {tab === 'Discussions' && <Discussion e={e} />}
               {(tab === 'Results' || tab === 'Leaderboard') &&
                 e.rounds.map((r) => {
                   const list = e.results.filter((p) => p.round === r.id)
@@ -1061,68 +1038,67 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
             </>
           )}
         </article>
-        <aside className="factsheet">
-          <div className="factTop">
-            <div className="eyebrow">
-              <span className="marker" />
-              {status}
-            </div>
-            {now < s.opens && (
-              <div>
-                <small>Registration opens</small>
-                <strong>{instant(s.opens)} IST</strong>
+        {tab === 'Overview' && (
+          <aside className="factsheet">
+            <div className="factTop">
+              <div className="eyebrow">
+                <span className="marker" />
+                {status}
               </div>
-            )}
-            <div>
-              <small>Registration deadline</small>
-              <strong>{instant(deadline(e))} IST</strong>
-              {e.available && <p>{remaining(now, deadline(e))} left · demo time</p>}
-            </div>
-            {s.submissions && s.submitBy && (
-              <div>
-                <small>Submission deadline</small>
-                <strong>{instant(s.submitBy)} IST</strong>
-              </div>
-            )}
-            <button
-              className="btn registration-action"
-              disabled={preview || (!row && (!e.available || e.taken >= e.capacity))}
-              onClick={() => go('Registration')}
-            >
-              {!row && (!e.available || e.taken >= e.capacity) ? status : action} <ArrowRight />
-            </button>
-            {canSubmit && (
-              <button className="btn secondary" onClick={() => go('My submissions')}>
-                Submit project <ArrowRight />
-              </button>
-            )}
-            {preview && <small>Preview only · Actions disabled</small>}
-          </div>
-          <div className="factSchedule">
-            <h2>Event schedule</h2>
-            <Schedule e={e} compact />
-            <button className="link" onClick={() => go('Schedule')}>
-              View full schedule <ArrowRight />
-            </button>
-          </div>
-          <dl className="factGrid">
-            {info
-              .filter((a) => a[1])
-              .map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
+              {now < s.opens && (
+                <div>
+                  <small>Registration opens</small>
+                  <strong>{instant(s.opens)} IST</strong>
                 </div>
-              ))}
-          </dl>
-          <div className="organizerMark">
-            {s.logo ? <img src={s.logo} alt="" /> : <Flag />}
-            <div>
-              <small>Organized by</small>
-              <strong>{e.club}</strong>
+              )}
+              <div>
+                <small>Registration deadline</small>
+                <strong>{instant(deadline(e))} IST</strong>
+                {e.available && <p>{remaining(now, deadline(e))} left · demo time</p>}
+              </div>
+              {s.submissions && s.submitBy && (
+                <div>
+                  <small>Submission deadline</small>
+                  <strong>{instant(s.submitBy)} IST</strong>
+                </div>
+              )}
+              <button
+                className="btn registration-action"
+                disabled={preview || (!row && (!e.available || e.taken >= e.capacity))}
+                onClick={() => go('Registration')}
+              >
+                {!row && (!e.available || e.taken >= e.capacity) ? status : action} <ArrowRight />
+              </button>
+              {canSubmit && (
+                <button className="btn secondary" onClick={() => go('My submissions')}>
+                  Submit project <ArrowRight />
+                </button>
+              )}
+              {preview && <small>Preview only · Actions disabled</small>}
             </div>
-          </div>
-        </aside>
+            <div className="factSchedule">
+              <h2>Event schedule</h2>
+              <Schedule e={e} />
+            </div>
+            <dl className="factGrid">
+              {info
+                .filter((a) => a[1])
+                .map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+            </dl>
+            <div className="organizerMark">
+              {s.logo ? <img src={s.logo} alt="" /> : <Flag />}
+              <div>
+                <small>Organized by</small>
+                <strong>{e.club}</strong>
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   )

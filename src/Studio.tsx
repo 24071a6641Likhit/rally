@@ -637,7 +637,7 @@ export function Studio({ event }: { event?: Event }) {
         <h3>Optional tabs</h3>
         {item('Participants · counts and public teams', 'participants')}
         {item('Updates · published announcements', 'updates')}
-        {item('Discussions', 'discussion')}
+        {item('Staff discussion and moderation', 'discussion')}
         {item('Project gallery · approved entries after release', 'gallery')}
         {item('Leaderboard · scores after release', 'leaderboard')}
         {item('Issue participation certificates', 'certificates', [
@@ -650,8 +650,8 @@ export function Studio({ event }: { event?: Event }) {
           submission deadline.
         </small>
         <p>
-          Resources and FAQs appear when added. Submission and result tabs depend on eligibility and
-          release.
+          Resources get a tab when added. FAQs appear in Overview. Submission and result tabs depend
+          on eligibility and release.
         </p>
       </>
     ),
