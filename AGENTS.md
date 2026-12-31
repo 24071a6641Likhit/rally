@@ -2,6 +2,8 @@
 
 Rally is a campus events demo. Start with [README.md](README.md) for setup and the role walkthrough. [ROADMAP.md](ROADMAP.md) lists open work. [PRODUCT.md](PRODUCT.md) describes the target design. [PROTOTYPE-v1.md](PROTOTYPE-v1.md) documents the retired approval workflow.
 
+Read the [decision log](docs/DECISIONS.md) for the reasoning behind the current workflows. The [reference library](docs/README.md) indexes the supporting research and competition documents. Treat these sources as background, especially where earlier proposals differ from the current product.
+
 ## Local development
 
 - Use Node.js 24 and `npm ci`. Run `npm run dev` from the repository root. Express serves the API and Vite on one port.

@@ -71,6 +71,8 @@ This build uses a selectable demo identity, a simulated clock and seeded enrollm
 
 See the [roadmap](ROADMAP.md) for remaining work, the [development guide](AGENTS.md) for code and testing conventions, the [product specification](PRODUCT.md) for the broader design and the [v1 brief](PROTOTYPE-v1.md) for the historical approval workflow.
 
+The [reference library](docs/README.md) contains the original challenge, rulebook, research reports and academic reference. The [decision log](docs/DECISIONS.md) explains how the team selected the current workflows.
+
 ## Credits
 
 OpenAI Codex assisted with product design, implementation, SVG illustrations, tests and documentation. The project uses Lucide icons, DM Sans and Space Grotesk via Fontsource, qrcode and jsQR. Dependencies and locked versions are listed in [package.json](package.json) and [package-lock.json](package-lock.json).
