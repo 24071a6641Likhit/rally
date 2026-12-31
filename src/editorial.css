@@ -14,7 +14,7 @@
   --tint: #edf1f7;
   --paper: #f6f8fc;
   --mono: 'IBM Plex Mono', monospace;
-  --display: 'Inter Variable', sans-serif;
+  --display: 'DM Sans Variable', sans-serif;
   font-family: var(--display);
   color: var(--ink);
   background: var(--paper);
@@ -577,7 +577,6 @@ img.print.court:not(.custom) {
   font-size: 10.5px;
 }
 .dateplate b {
-  font-family: var(--display);
   font-size: 21px;
   line-height: 1;
   letter-spacing: -0.05em;
