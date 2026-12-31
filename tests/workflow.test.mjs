@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import QRCode from 'qrcode'
+import jsQR from 'jsqr'
 import { openStore } from '../server/database.mjs'
 import { mutate } from '../server/actions.mjs'
 import { snapshot } from '../server/read.mjs'
@@ -17,6 +19,58 @@ function scenario(t) {
 }
 
 const open = { mode: 'open', team: 1 }
+test('QR image round trip preserves the personal session credential', (t) => {
+  const { scan, doAs } = arrival(t)
+  const payload = scan.place + ':' + scan.code
+  const matrix = QRCode.create(payload).modules
+  const width = (matrix.size + 4) * 6
+  const rgba = new Uint8ClampedArray(width * width * 4).fill(255)
+  for (let y = 12; y < width - 12; y++)
+    for (let x = 12; x < width - 12; x++) {
+      if (!matrix.get(Math.floor(y / 6) - 2, Math.floor(x / 6) - 2)) continue
+      rgba.set([21, 19, 47], (y * width + x) * 4)
+    }
+  const result = jsQR(rgba, width, width)
+  assert.equal(result.data, payload)
+  const [place, code] = result.data.split(':')
+  doAs('gate', 'scan', { ...scan, place: Number(place), code })
+})
+test('only the organizer can use a supervised fallback with a reason', (t) => {
+  const { scan, doAs, see } = arrival(t)
+  const entry = { ...scan, code: '', method: 'Staffed desk', reason: 'Phone battery flat' }
+  assert.throws(() => doAs('gate', 'scan', entry), /supervisor/)
+  assert.throws(() => doAs('club', 'scan', { ...entry, reason: '' }), /reason/)
+  doAs('club', 'scan', entry)
+  assert.equal(see('anika').roster[0].places[0].scan.method, 'Staffed desk')
+})
+test('team participants cannot shorten a mandatory session to evade a clash', (t) => {
+  const { doAs } = arrival(t)
+  assert.throws(
+    () =>
+      doAs('club', 'duty', { student: 'anika', duty: 'Participant', start: '16:00', end: '17:30' }),
+    /full session/,
+  )
+  assert.throws(() => doAs('anika', 'join', { event: 2, mode: 'solo' }), /Schedule conflict/)
+})
+for (const decision of ['decline', 'expire'])
+  test('rescheduled place releases its seat on ' + decision, (t) => {
+    const { doAs, see } = arrival(t)
+    doAs('anika', 'join', { event: 6, mode: 'solo' })
+    const expires = '2027-01-08T17:00'
+    doAs('club', 'move', {
+      event: 6,
+      round: 6,
+      begins: '2027-01-08T17:30',
+      ends: '2027-01-08T19:00',
+      expires,
+    })
+    const p = see('anika').roster.find((r) => r.event === 6).places[0]
+    assert.equal(p.status, 'Resolve')
+    if (decision === 'decline') doAs('anika', 'choose', { event: 6, place: p.id, accept: false })
+    else doAs('office', 'advance', { now: expires })
+    assert.equal(see('anika').events.find((e) => e.id === 6).taken, 0)
+    assert.equal(see('anika').roster.length, 1)
+  })
 function arrival(t) {
   const a = scenario(t)
   a.doAs('anika', 'join', open)

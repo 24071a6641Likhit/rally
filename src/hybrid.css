@@ -1,0 +1,387 @@
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+.contextbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  color: #676b7b;
+  font-weight: 550;
+  font-size: 13px;
+  margin: -9px 0 16px;
+}
+.contextbar span,
+.contextbar button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.contextbar i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #13ac78;
+}
+.contextbar button {
+  font-weight: 650;
+  color: var(--primary);
+}
+.contextbar svg {
+  width: 14px;
+}
+.staff {
+  --primary: #11675d;
+  --border: #dfe4e5;
+  background: #f6f8f8;
+  min-height: 100dvh;
+  color: #18292e;
+}
+.staff .topbar {
+  height: 72px;
+}
+.staff .logo img {
+  filter: hue-rotate(-83deg) brightness(0.74);
+}
+.staff .avatar {
+  background: #ddf3ed;
+  color: #126754;
+}
+.staff .btn:hover:not(:disabled) {
+  background: #114d44;
+  color: white;
+}
+.staff .btn.danger:hover {
+  background: #993829;
+}
+.staff .btn.secondary:hover:not(:disabled) {
+  color: var(--primary);
+  background: #e5f4ef;
+}
+.staff .box,
+.sheet {
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: white;
+  box-shadow: 0 3px 10px #16383704;
+}
+.staff button.box:hover,
+.staff .selected {
+  background: #f4fffc;
+  border-color: #85bfaf;
+}
+.staff .notice:not(.warn) {
+  background: #f1f6f5;
+  color: #303c40;
+}
+.staff h2,
+.staff h3 {
+  font-family: inherit;
+  letter-spacing: -0.035em;
+}
+.staff h2 {
+  font-size: 32px;
+}
+.staff .contextbar {
+  margin-bottom: 27px;
+}
+.staff label,
+.staff p {
+  font-size: 14px;
+}
+.staff .proposal,
+.staff .casegrid {
+  max-width: 860px;
+}
+.staff .casegrid {
+  grid-template-columns: 1fr;
+}
+.deskLayout {
+  display: grid;
+  grid-template-columns: minmax(305px, 0.84fr) minmax(0, 1.65fr);
+  gap: 22px;
+  align-items: start;
+}
+.staff .panel {
+  padding: 24px;
+}
+.staff .periodList {
+  overflow: hidden;
+}
+.periodList button,
+.rosterline {
+  display: block;
+  width: 100%;
+  padding: 19px 22px;
+  border-bottom: 1px solid #e9edee;
+}
+.periodList b,
+.sheet small,
+.evidenceDetail b {
+  display: block;
+}
+.periodList button b {
+  margin: 6px 0 3px;
+  font-size: 16px;
+}
+.periodList button:last-child,
+.rosterline:last-child,
+.line:last-child {
+  border-bottom: 0;
+}
+.periodList .chosen,
+.periodList button:hover {
+  background: #eaf6f2;
+  box-shadow: inset 4px 0 #147c69;
+}
+.periodList .chosen b,
+.periodList .chosen small,
+.periodList .chosen span {
+  color: #0a6557;
+}
+.periodList span {
+  font-weight: 700;
+  gap: 6px;
+  font-size: 14px;
+}
+.periodList span svg {
+  width: 16px;
+}
+.staff .guide {
+  padding: 13px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  background: #f0f5f6;
+  color: #455763;
+}
+.overline {
+  text-decoration: none;
+  text-transform: uppercase;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  font-size: 11px;
+  color: var(--primary);
+  margin-bottom: 6px;
+}
+.staff .datepicker {
+  gap: 3px;
+}
+.staff .datepicker input {
+  width: 155px;
+}
+.staff .datepicker .btn {
+  margin-left: 8px;
+}
+.evidence {
+  border-top: 1px solid var(--border);
+  padding-top: 19px;
+  gap: 14px;
+}
+.evidence h4 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.evidenceDetail {
+  background: #fafbfc;
+  border: 1px solid #e9eeef;
+  border-radius: 12px;
+  padding: 16px;
+  display: grid;
+  gap: 16px;
+}
+.evidenceDetail .pair {
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+.evidenceDetail .pair b {
+  font-size: 14px;
+  margin-top: 4px;
+}
+.rosterline {
+  display: flex;
+  padding: 13px 4px;
+}
+button.rosterline:hover {
+  color: var(--primary);
+  background: #f4f9f8;
+}
+.camera {
+  width: 100%;
+  max-height: 280px;
+  border-radius: 12px;
+  background: #103133;
+}
+.pass {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: white;
+  background: linear-gradient(120deg, #1c1848, #4732bc);
+  border-radius: 16px;
+  padding: 22px;
+  gap: 14px;
+}
+.pass img {
+  width: 142px;
+  height: 142px;
+  border-radius: 10px;
+}
+.pass small,
+.pass p,
+.pass .link {
+  color: #dcd9ff;
+  font-size: 13px;
+}
+.pass h3 {
+  margin: 16px 0 2px;
+}
+.pass .link {
+  text-decoration: underline;
+  color: white;
+  margin-top: 7px;
+}
+.passcode {
+  display: block;
+  letter-spacing: 2px;
+  font: 700 17px monospace;
+  margin: 12px 0;
+  user-select: all;
+}
+.line {
+  display: grid;
+  grid-template-columns: 23% 1fr auto;
+  gap: 18px;
+  align-items: center;
+  padding: 20px;
+  border-bottom: 1px solid var(--border);
+  width: 100%;
+}
+button.line:hover {
+  background: var(--tint);
+}
+.line > div {
+  border-left: 3px solid #654be9;
+  padding-left: 15px;
+}
+div.line > div {
+  border-color: #9aa8ba;
+}
+.staff .empty {
+  background: #fff;
+  padding: 45px 20px;
+}
+.empty h3 {
+  margin: 8px 0;
+}
+.empty .link {
+  margin-top: 10px;
+}
+.staff .badge:not(.green, .red, .orange) {
+  background: #eef3f5;
+  color: #44545e;
+}
+.staff .btn {
+  border-radius: 9px;
+}
+.staff .row.wraprow {
+  row-gap: 10px;
+}
+@media (max-width: 850px) {
+  .deskLayout {
+    grid-template-columns: 1fr;
+  }
+  .periodList {
+    display: flex;
+    overflow-x: auto !important;
+  }
+  .periodList button {
+    min-width: 245px;
+    padding: 15px;
+    border-bottom: none;
+    border-right: 1px solid var(--border);
+  }
+  .staff .panel {
+    padding: 18px;
+  }
+  .staff .panel .pair {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .staff .topbar {
+    height: auto;
+  }
+  .staff nav {
+    justify-content: start;
+    gap: 24px;
+  }
+  .staff h2 {
+    font-size: 27px;
+  }
+  .contextbar {
+    font-size: 12px;
+    margin: 0 0 13px;
+  }
+  .staff .contextbar {
+    margin-bottom: 18px;
+  }
+  .contextbar svg:not(.art) {
+    width: 14px;
+  }
+  .line {
+    grid-template-columns: 1fr auto;
+    gap: 9px;
+    padding: 15px;
+  }
+  .line > b {
+    grid-column: 1/-1;
+    font-size: 13px;
+  }
+}
+@media (max-width: 520px) {
+  .pass {
+    flex-direction: column-reverse;
+    text-align: center;
+    padding: 16px;
+  }
+  .pass img {
+    width: 155px;
+    height: 155px;
+  }
+  .pass .row {
+    justify-content: center;
+  }
+  .pass h3 {
+    font-size: 19px;
+    margin-top: 6px;
+  }
+  .passcode {
+    margin: 6px 0;
+  }
+  .pass .link {
+    margin: auto;
+  }
+  .staff .datepicker input {
+    width: 135px;
+  }
+  .staff .datepicker .icon {
+    width: 33px;
+  }
+  .staff .datepicker .btn {
+    margin: 0;
+  }
+  .staff .row.apart {
+    flex-wrap: wrap;
+  }
+  .contextbar {
+    font-size: 11.5px;
+  }
+  .staff .panel {
+    padding: 15px;
+  }
+  .dialogBox .row.apart {
+    flex-wrap: wrap;
+  }
+}

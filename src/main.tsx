@@ -1,3 +1,7 @@
+import { io } from 'socket.io-client'
+import { motion, MotionConfig } from 'motion/react'
+import { Gate, Faculty, CalendarAdmin } from './Desk'
+import { instant } from './model'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -18,18 +22,20 @@ import { Organizer, ClubDetail, Proposal, Review } from './Staff'
 import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/space-grotesk'
 import './style.css'
+import './hybrid.css'
 
 const icons: Record<string, ReactNode> = {
   Discover: <Compass />,
   'My events': <CalendarDays />,
-  Timetable: <Clock3 />,
+  'My schedule': <Clock3 />,
   Saved: <Bookmark />,
 }
 const pages = {
-  Student: ['Discover', 'My events', 'Timetable', 'Saved'],
+  Student: ['Discover', 'My events', 'My schedule', 'Saved'],
   Organizer: ['Club events', 'New event'],
-  Reviewer: ['Permissions', 'Proposals'],
-  Instructor: ['Course decisions'],
+  Reviewer: ['Proposals', 'Academic calendar'],
+  Verifier: ['Check-in desk'],
+  Instructor: ['My classes'],
 }
 function Modal({ title, children }: { title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -68,7 +74,7 @@ function Accounts() {
       <p>
         Switch demo accounts to follow the same event. All people and records here are fictional.
       </p>
-      {['Student', 'Organizer', 'Reviewer', 'Instructor'].map((role) => (
+      {['Student', 'Verifier', 'Instructor', 'Organizer', 'Reviewer'].map((role) => (
         <div key={role}>
           <h4>{role}</h4>
           <div className="accountlist">
@@ -131,6 +137,7 @@ function Inbox() {
   )
 }
 function App() {
+  const [synced, sync] = useState('')
   const [state, set] = useState<State>()
   const [view, setView] = useState('')
   const [pane, show] = useState<string | number>('')
@@ -164,6 +171,7 @@ function App() {
         const data = await res.json()
         if (!abort.signal.aborted && version === serial.current) {
           set(data)
+          sync(new Date().toLocaleTimeString('en-IN'))
           setError((last) => (last.startsWith('Cannot reach Rally') ? '' : last))
         }
       } catch {
@@ -175,9 +183,12 @@ function App() {
     const refresh = () => {
       if (!document.hidden) load()
     }
-    const tick = window.setInterval(refresh, 8000)
+    const tick = window.setInterval(refresh, 4500)
+    const socket = io({ transports: ['websocket'] })
+    socket.on('refresh', refresh)
     window.addEventListener('focus', refresh)
     return () => {
+      socket.disconnect()
       abort.abort()
       window.clearInterval(tick)
       window.removeEventListener('focus', refresh)
@@ -200,7 +211,7 @@ function App() {
       }
       serial.current++
       set(data.state)
-      message(success || '')
+      message(data.result?.message || success || '')
       return true
     } catch {
       message('Connection lost. Refresh before trying again.', true)
@@ -244,89 +255,125 @@ function App() {
   )
   return (
     <Context.Provider
-      value={{ ...state, busy, send, dismiss, open: show, navigate, save, saved, switchUser }}
+      value={{
+        ...state,
+        synced,
+        offline: error.startsWith('Cannot reach'),
+        busy,
+        send,
+        dismiss,
+        open: show,
+        navigate,
+        save,
+        saved,
+        switchUser,
+      }}
     >
-      <header>
-        <div className="wrap topbar">
-          <button className="logo" onClick={() => navigate('')}>
-            <img src="/mark.svg" alt="" />
-            Rally
-          </button>
-          <nav>
-            {nav.map((p) => (
-              <button
-                key={p}
-                aria-current={page === p ? 'page' : undefined}
-                onClick={() => navigate(p)}
-              >
-                {icons[p]}
-                {p}
+      <MotionConfig reducedMotion="user">
+        <div className={me.role === 'Student' ? 'campus' : 'staff'}>
+          <header>
+            <div className="wrap topbar">
+              <button className="logo" onClick={() => navigate('')}>
+                <img src="/mark.svg" alt="" />
+                Rally
               </button>
-            ))}
-          </nav>
-          <div className="tools row">
-            <button
-              className="icon bell ghost"
-              onClick={() => show('Notifications')}
-              aria-label="Notifications"
-            >
-              <Bell />
-              {state.notices.some((n) => !n.seen) && <i />}
-            </button>
-            <button
-              className="row account"
-              aria-label={'Switch demo account, ' + me.name}
-              onClick={() => show('Demo accounts')}
-            >
-              <b className="avatar">{initials(me.name)}</b>
+              <nav>
+                {nav.map((p) => (
+                  <button
+                    key={p}
+                    aria-current={page === p ? 'page' : undefined}
+                    onClick={() => navigate(p)}
+                  >
+                    {icons[p]}
+                    {p}
+                  </button>
+                ))}
+              </nav>
+              <div className="tools row">
+                <button
+                  className="icon bell ghost"
+                  onClick={() => show('Notifications')}
+                  aria-label="Notifications"
+                >
+                  <Bell />
+                  {state.notices.some((n) => !n.seen) && <i />}
+                </button>
+                <button
+                  className="row account"
+                  aria-label={'Switch demo account, ' + me.name}
+                  onClick={() => show('Demo accounts')}
+                >
+                  <b className="avatar">{initials(me.name)}</b>
+                  <span>
+                    {me.name}
+                    <small>{me.role} · Demo</small>
+                  </span>
+                  <ChevronDown />
+                </button>
+              </div>
+            </div>
+          </header>
+          <motion.main
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className="wrap"
+            key={actor + page}
+          >
+            <div className="contextbar">
               <span>
-                {me.name}
-                <small>{me.role} · Demo</small>
+                <i /> Demo · {instant(state.now)} IST
               </span>
-              <ChevronDown />
-            </button>
-          </div>
-        </div>
-      </header>
-      <main className="wrap" key={actor + page}>
-        {page === 'Discover' || page === 'Saved' ? (
-          <Discover onlySaved={page === 'Saved'} />
-        ) : page === 'My events' ? (
-          <MyEvents />
-        ) : page === 'Timetable' ? (
-          <Timetable />
-        ) : page === 'Club events' ? (
-          <Organizer />
-        ) : page === 'New event' ? (
-          <Proposal />
-        ) : (
-          <Review proposals={page === 'Proposals'} />
-        )}
-      </main>
-      <footer className="wrap row apart">
-        <span>Rally campus demo · All times IST</span>
-        <button className="link" onClick={() => show('Demo accounts')}>
-          <UserRound /> Switch demo account
-        </button>
-      </footer>
-      {pane ? (
-        <Modal title={e ? e.title : String(pane)} key={pane}>
-          {pane === 'Notifications' ? (
-            <Inbox />
-          ) : pane === 'Demo accounts' ? (
-            <Accounts />
-          ) : e ? (
-            me.role === 'Organizer' ? (
-              <ClubDetail event={e} />
+              <button onClick={() => show('Demo accounts')}>
+                Switch role <ChevronDown />
+              </button>
+            </div>
+            {page === 'Discover' || page === 'Saved' ? (
+              <Discover onlySaved={page === 'Saved'} />
+            ) : page === 'My events' ? (
+              <MyEvents />
+            ) : page === 'My schedule' ? (
+              <Timetable />
+            ) : page === 'Club events' ? (
+              <Organizer />
+            ) : page === 'New event' ? (
+              <Proposal />
+            ) : page === 'Check-in desk' ? (
+              <Gate />
+            ) : page === 'My classes' ? (
+              <Faculty />
+            ) : page === 'Academic calendar' ? (
+              <CalendarAdmin />
             ) : (
-              <EventDetail event={e} />
-            )
-          ) : null}
-          {info}
-        </Modal>
-      ) : (
-        info
-      )}
+              <Review />
+            )}
+          </motion.main>
+          <footer className="wrap row apart">
+            <span>Rally campus demo · All times IST</span>
+            <button className="link" onClick={() => show('Demo accounts')}>
+              <UserRound /> Switch demo account
+            </button>
+          </footer>
+          {pane ? (
+            <Modal title={e ? e.title : String(pane)} key={pane}>
+              {pane === 'Notifications' ? (
+                <Inbox />
+              ) : pane === 'Demo accounts' ? (
+                <Accounts />
+              ) : e ? (
+                me.role === 'Organizer' ? (
+                  <ClubDetail event={e} />
+                ) : (
+                  <EventDetail event={e} />
+                )
+              ) : null}
+              {info}
+            </Modal>
+          ) : (
+            info
+          )}
+        </div>
+      </MotionConfig>
     </Context.Provider>
   )
 }

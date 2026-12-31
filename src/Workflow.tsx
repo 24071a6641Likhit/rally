@@ -1,229 +1,220 @@
-import { useState } from 'react'
-import { Check, Clock3 } from 'lucide-react'
-import { useApp, date, fields, span, stamp, type Case } from './model'
+import { useEffect, useState } from 'react'
+import { CheckCircle2, Ticket, CalendarClock, TriangleAlert } from 'lucide-react'
+import { useApp, roll, instant, range, type Event, type Place, type Hit, type Round } from './model'
 
 export function Badge({ text }: { text: string }) {
-  const tone = ['Live', 'Present', 'Approved', 'Open', 'Registered', 'Attendance granted'].includes(
-    text,
-  )
+  const tone = ['Live', 'Open', 'Registered', 'Confirmed', 'Verified'].includes(text)
     ? 'green'
-    : ['Rejected', 'Absent', 'Full'].includes(text)
+    : ['Cancelled', 'Revoked', 'Full', 'Declined'].includes(text)
       ? 'red'
-      : ['Pending', 'Changes', 'Partial', 'Forming'].includes(text) || text.includes('conflict')
+      : ['Pending', 'Changes', 'Forming', 'Resolve', 'Offered', 'Conflict'].includes(text)
         ? 'orange'
         : ''
   return <span className={'badge ' + tone}>{text}</span>
 }
-export function CaseCard({ request: q }: { request: Case }) {
-  const { actor, send, busy, events } = useApp()
-  const [status, change] = useState('Approved')
-  const [edit, toggle] = useState(false)
-  const event = events.find((e) => e.id === q.event)!
-  const faculty = actor.role === 'Instructor'
-  const student = actor.role === 'Student'
+function overlapMinutes(slot: Round, hit: Hit) {
+  const start = slot.begins > hit.begins ? slot.begins : hit.begins
+  const end = slot.ends < hit.ends ? slot.ends : hit.ends
+  return (Date.parse(end + '+05:30') - Date.parse(start + '+05:30')) / 60000
+}
+export function Block({ slot }: { slot: Round }) {
+  const { open } = useApp()
   return (
-    <section className="box stack case">
-      {!student && (
-        <div>
-          <small>
-            {event.club} · {event.title} · {event.venue}
-          </small>
-          <h3>{q.name}</h3>
+    <div className="notice warn stack">
+      <b className="row">
+        <TriangleAlert />
+        Schedule conflict
+      </b>
+      {slot.hits.map((h) => (
+        <div key={h.id}>
+          <strong>{h.title}</strong>
           <p>
-            {q.duty} · {date(q.day)} · {span(q.dutyStart, q.dutyEnd)}
+            {range(h)} · {overlapMinutes(slot, h)} min overlap
           </p>
+          <button className="link" onClick={() => open(h.event)}>
+            View existing registration
+          </button>
         </div>
-      )}
-      <div className="row apart">
-        <div>
-          <b>{q.course}</b>
-          <p>
-            {q.kind} · {span(q.start, q.end)}
-          </p>
-        </div>
-        <Badge text={q.status} />
-      </div>
-      <p className="row">
-        <Clock3 />
-        Requested overlap · {span(q.overlapStart, q.overlapEnd)}
-      </p>
-      <div className="notice">
-        <b>Request</b>
-        <p>{q.note}</p>
-        {q.allowedStart && (
-          <p>
-            <b>Permitted</b> · {span(q.allowedStart, q.allowedEnd!)}
-          </p>
-        )}
-        {q.reason && <p>Reviewer · {q.reason}</p>}
-      </div>
-      {actor.role === 'Reviewer' && q.status === 'Pending' && (
-        <form
-          className="stack"
-          onSubmit={(ev) => {
-            ev.preventDefault()
-            send(
-              'decide',
-              { request: q.id, ...fields(ev.currentTarget) },
-              'Decision sent to the student and club',
-            )
+      ))}
+      <p>Resolve the existing commitment before joining this live session.</p>
+    </div>
+  )
+}
+function TicketPass({ code, id }: { code: string; id: number }) {
+  const { actor } = useApp()
+  const [url, set] = useState('')
+  useEffect(() => {
+    let active = true
+    import('qrcode')
+      .then((q) =>
+        q.default.toDataURL(id + ':' + code, { width: 260, margin: 2, color: { dark: '#15132f' } }),
+      )
+      .then((data) => {
+        if (active) set(data)
+      })
+    return () => {
+      active = false
+    }
+  }, [id, code])
+  return (
+    <div className="pass">
+      <div>
+        <b className="row">
+          <Ticket /> Entry pass
+        </b>
+        <h3>{actor.name}</h3>
+        <small>{roll(actor.id)}</small>
+        <strong className="passcode">{code}</strong>
+        <p>Show your pass and campus ID at the gate.</p>
+        <button
+          className="link"
+          onClick={async (ev) => {
+            const button = ev.currentTarget
+            try {
+              await navigator.clipboard.writeText(code)
+              button.textContent = 'Copied'
+            } catch {
+              button.textContent = 'Select the code above to copy'
+            }
           }}
         >
-          <label>
-            Permission decision
-            <select name="status" value={status} onChange={(ev) => change(ev.target.value)}>
-              <option value="Approved">Approve requested time</option>
-              <option value="Partial">Approve part of the time</option>
-              <option value="Changes">Request modifications</option>
-              <option value="Rejected">Reject</option>
-            </select>
-          </label>
-          {status === 'Partial' && (
-            <div className="pair">
-              {['start', 'end'].map((k) => (
-                <label key={k}>
-                  {k === 'start' ? 'From' : 'Until'}
-                  <input
-                    type="time"
-                    name={k}
-                    required
-                    min={q.overlapStart}
-                    max={q.overlapEnd}
-                    defaultValue={k === 'start' ? q.overlapStart : q.overlapEnd}
-                  />
-                </label>
+          Copy pass code
+        </button>
+      </div>
+      {url && <img src={url} alt="QR for the displayed entry pass" />}
+    </div>
+  )
+}
+export function Clashes({ slot }: { slot: Place | Round }) {
+  const { sessions } = useApp()
+  const warnings = sessions.filter(
+    (s) => s.day + 'T' + s.start < slot.ends && s.day + 'T' + s.end > slot.begins,
+  )
+  if (!warnings.length || slot.mode === 'Asynchronous') return null
+  return (
+    <div className="notice warn">
+      <b className="row">
+        <CalendarClock />
+        Class overlap · private
+      </b>
+      {warnings.map((s) => (
+        <p key={s.id}>
+          {s.course} · {s.kind} · {s.start}–{s.end}
+        </p>
+      ))}
+      <small>
+        A class overlap alone won't block registration. Your instructor decides attendance.
+      </small>
+    </div>
+  )
+}
+export function Passes({ event: e }: { event: Event }) {
+  const { roster, send, busy } = useApp()
+  const r = roster.find((r) => r.event === e.id)!
+  const [switching, show] = useState<number>()
+  return (
+    <>
+      {r.places.map((p) => (
+        <section key={p.id} className="stack divider">
+          <div className="row apart">
+            <h3>{p.label}</h3>
+            <Badge
+              text={
+                p.scan?.revoked ? 'Revoked' : p.scan ? 'Verified' : p.closed ? 'Ended' : p.status
+              }
+            />
+          </div>
+          <small>
+            {range(p)} · {p.venue} · {p.mode}
+          </small>
+          {p.scan ? (
+            <div className="notice">
+              <b className="row">
+                <CheckCircle2 />
+                {p.scan.revoked ? 'Arrival revoked' : 'Arrival verified'} ·{' '}
+                {instant(p.scan.arrival)}
+              </b>
+              <p>
+                {p.scan.revoked
+                  ? 'This check-in has been removed from active class lists.'
+                  : 'Your arrival is recorded. Your instructor decides academic attendance separately.'}
+              </p>
+              <small>Report errors to {e.contact}</small>
+            </div>
+          ) : p.code ? (
+            <TicketPass id={p.id} code={p.code} />
+          ) : null}
+          {p.expires && e.status === 'Live' && !p.closed && (
+            <div className="notice warn stack">
+              <b>Choose by {instant(p.expires)}</b>
+              {p.hits.map((h) => (
+                <p key={h.id}>
+                  Overlaps {h.title} · {range(h)}
+                </p>
               ))}
+              {switching === p.id ? (
+                <>
+                  <p>
+                    Switching withdraws your conflicting registrations, including team places. Your
+                    teammates may need replacements.
+                  </p>
+                  <div className="row wraprow">
+                    <button
+                      className="btn danger"
+                      disabled={busy}
+                      onClick={() =>
+                        send(
+                          'choose',
+                          {
+                            event: e.id,
+                            place: p.id,
+                            accept: true,
+                            release: p.hits.map((h) => h.id),
+                          },
+                          'Schedule updated',
+                        )
+                      }
+                    >
+                      Confirm switch
+                    </button>
+                    <button className="link" onClick={() => show(undefined)}>
+                      Go back
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="row wraprow">
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      p.hits.length
+                        ? show(p.id)
+                        : send(
+                            'choose',
+                            { event: e.id, place: p.id, accept: true },
+                            'Place confirmed',
+                          )
+                    }
+                  >
+                    {p.hits.length ? 'Switch to this round' : 'Accept place'}
+                  </button>
+                  <button
+                    className="btn secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      send('choose', { event: e.id, place: p.id, accept: false }, 'Place declined')
+                    }
+                  >
+                    Decline place
+                  </button>
+                </div>
+              )}
             </div>
           )}
-          <label>
-            Reason
-            <input
-              name="reason"
-              maxLength={500}
-              required={status !== 'Approved'}
-              placeholder={status === 'Approved' ? 'Optional note' : 'Explain the decision'}
-            />
-          </label>
-          <button className="btn" disabled={busy}>
-            Send decision
-          </button>
-        </form>
-      )}
-      {q.allowedStart && (
-        <div className="row apart">
-          Participation
-          <Badge text={q.present} />
-        </div>
-      )}
-      {q.outcome && (
-        <div className="notice">
-          <b>{q.outcome}</b>
-          <p>{q.explanation}</p>
-          {q.outcome !== 'No adjustment' && (
-            <small>
-              {q.recorded ? 'Instructor confirmed record update' : 'Record update pending'}
-            </small>
-          )}
-        </div>
-      )}
-      {q.correction && (
-        <div className="notice warn">
-          <b>Correction requested</b>
-          <p>{q.correction}</p>
-        </div>
-      )}
-      {faculty && q.present === 'Unverified' && (
-        <p>The club must confirm participation before you can decide.</p>
-      )}
-      {faculty && q.present !== 'Unverified' && (!q.outcome || q.correction) && (
-        <form
-          className="stack"
-          onSubmit={(ev) => {
-            ev.preventDefault()
-            send('result', { request: q.id, ...fields(ev.currentTarget) }, 'Course decision saved')
-          }}
-        >
-          <label>
-            Course outcome
-            <select name="outcome" defaultValue={q.outcome || 'No adjustment'}>
-              {[
-                'No adjustment',
-                'Attendance granted',
-                'Session excluded',
-                'Authorized absence',
-                'Make-up session',
-              ]
-                .filter((k) => q.present === 'Present' || k === 'No adjustment')
-                .map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Explanation or make-up arrangements
-            <textarea name="explanation" required maxLength={500} />
-          </label>
-          <button className="btn" disabled={busy}>
-            {q.correction ? 'Resolve correction' : 'Issue outcome'}
-          </button>
-        </form>
-      )}
-      {faculty && q.outcome && !q.recorded && !q.correction && (
-        <>
-          <small>
-            Update your course records separately. This demo has no link to the institute’s systems.
-          </small>
-          <button
-            className="btn secondary"
-            disabled={busy}
-            onClick={() => send('record', { request: q.id }, 'Record update confirmed')}
-          >
-            <Check /> I updated the course record
-          </button>
-        </>
-      )}
-      {student &&
-        q.outcome &&
-        !q.correction &&
-        (edit ? (
-          <form
-            className="stack"
-            onSubmit={async (ev) => {
-              ev.preventDefault()
-              if (
-                await send(
-                  'correct',
-                  { request: q.id, ...fields(ev.currentTarget) },
-                  'Correction requested',
-                )
-              )
-                toggle(false)
-            }}
-          >
-            <label>
-              What needs to change?
-              <textarea name="note" required maxLength={500} />
-            </label>
-            <button className="btn" disabled={busy}>
-              Send correction
-            </button>
-          </form>
-        ) : (
-          <button className="link" onClick={() => toggle(true)}>
-            Request correction
-          </button>
-        ))}
-      <details>
-        <summary>Decision history</summary>
-        {q.log.map((l) => (
-          <div className="entry" key={l.id}>
-            <small>
-              {stamp(l.created)} IST · {l.name}
-            </small>
-            <p>{l.detail}</p>
-          </div>
-        ))}
-      </details>
-    </section>
+          {!p.closed && p.status === 'Confirmed' && <Clashes slot={p} />}
+        </section>
+      ))}
+    </>
   )
 }

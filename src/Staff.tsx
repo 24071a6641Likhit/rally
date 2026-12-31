@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { ChevronRight, Plus, Send, Check, X } from 'lucide-react'
-import { date, span, fields, categories, useApp, type Event } from './model'
+import { date, span, range, instant, roll, fields, categories, useApp, type Event } from './model'
 import Art from './Art'
 import { EventFacts } from './Student'
-import { CaseCard, Badge } from './Workflow'
+import { Badge } from './Workflow'
 
 export function Organizer() {
   const { events, actor, navigate, open } = useApp()
@@ -53,6 +53,8 @@ export function Proposal({ event: e }: { event?: Event }) {
       e ? 'revise' : 'create',
       {
         ...f,
+        endDay: f.endDay || f.day,
+        deadline: f.deadline || undefined,
         art,
         event: e?.id,
         capacity: Number(f.capacity),
@@ -144,9 +146,25 @@ export function Proposal({ event: e }: { event?: Event }) {
             End (IST)
             <input name="end" type="time" required defaultValue={e?.end} />
           </label>
+          <label>
+            End date if overnight
+            <input type="date" name="endDay" defaultValue={e?.endDay} />
+          </label>
+          <label>
+            Mode
+            <select name="mode" defaultValue={e?.mode}>
+              <option>In person</option>
+              <option>Live online</option>
+              <option>Asynchronous</option>
+            </select>
+          </label>
         </div>
       </div>
       <div className="box stack">
+        <label>
+          Registration deadline (IST)
+          <input type="datetime-local" name="deadline" required defaultValue={e?.deadline} />
+        </label>
         <h3>Registration</h3>
         <div className="pair">
           <label>
@@ -177,9 +195,9 @@ export function Proposal({ event: e }: { event?: Event }) {
                 <input
                   name="minimum"
                   type="number"
-                  min={2}
+                  min={1}
                   max={8}
-                  defaultValue={Math.max(e?.minimum || 2, 2)}
+                  defaultValue={e?.minimum || 2}
                   required
                 />
               </label>
@@ -205,13 +223,13 @@ export function Proposal({ event: e }: { event?: Event }) {
   )
 }
 export function ClubDetail({ event: e }: { event: Event }) {
-  const { roster, progress, teams, accounts, send, busy } = useApp()
-  const [closing, ask] = useState(false)
+  const { roster, teams, accounts, send, busy } = useApp()
+
   const [student, pick] = useState('')
   const people = roster.filter((r) => r.event === e.id)
   const row = people.find((r) => r.student === student)
   const live = e.status === 'Live'
-  const delegated = people.filter((r) => r.delegated && r.ready).length
+
   if (e.status === 'Changes')
     return (
       <>
@@ -310,7 +328,8 @@ export function ClubDetail({ event: e }: { event: Event }) {
                     </label>
                   </div>
                   <small>
-                    Changing a duty resets the student’s permission to submit on their behalf.
+                    Check that the student has agreed to this duty. Confirmed event conflicts will
+                    block the assignment.
                   </small>
                   <button className="btn" disabled={busy}>
                     Save duty
@@ -319,191 +338,309 @@ export function ClubDetail({ event: e }: { event: Event }) {
               </form>
             </details>
           )}
-          <h3>Roster · {people.length}</h3>
-          {people.map((r) => (
-            <div className="box stack" key={r.id}>
-              <div className="row apart">
-                <div>
-                  <b>{r.name}</b>
-                  <p>
-                    {r.duty} · {span(r.start, r.end)}
-                  </p>
-                  {r.team && (
-                    <small>
-                      {teams.find((t) => t.id === r.team)?.name} · {r.ready ? 'Ready' : 'Forming'}
-                    </small>
-                  )}
-                </div>
-                {live ? !!r.delegated && <Badge text="Delegated" /> : <Badge text={r.present} />}
-              </div>
-              {progress.some((p) => p.registration === r.id) && (
-                <div className="row wraprow">
-                  Permissions{' '}
-                  {progress
-                    .filter((p) => p.registration === r.id)
-                    .map((p, i) => (
-                      <Badge key={i} text={p.status} />
-                    ))}
-                </div>
-              )}
-              {!live && r.ready && (
-                <div className="row">
-                  {['Present', 'Absent'].map((status) => (
-                    <button
-                      key={status}
-                      className="btn secondary"
-                      disabled={busy || r.present === status}
-                      onClick={() =>
-                        send(
-                          'verify',
-                          { event: e.id, registration: r.id, status },
-                          'Participation saved',
-                        )
-                      }
-                    >
-                      {status === 'Present' ? <Check /> : <X />}
-                      {status}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
+
           {live && (
-            <>
+            <details className="box">
+              <summary>Add a shortlisted round</summary>
               <form
-                className="box stack"
-                onSubmit={(ev) => {
+                className="stack"
+                onSubmit={async (ev) => {
                   ev.preventDefault()
-                  send(
-                    'bulk',
-                    { event: e.id, ...fields(ev.currentTarget) },
-                    'Eligible requests submitted',
-                  )
+                  const f = ev.currentTarget
+                  if (await send('addRound', { event: e.id, ...fields(f) }, 'Round added'))
+                    f.reset()
                 }}
               >
-                <h3>Bulk permission request</h3>
-                <p>
-                  {delegated} eligible {delegated === 1 ? 'student' : 'students'} opted in. Only new
-                  conflicts will be submitted.
-                </p>
                 <label>
-                  Supporting event details
-                  <textarea name="note" maxLength={500} required />
+                  Round name
+                  <input required name="label" />
                 </label>
-                <button className="btn" disabled={!delegated || busy}>
-                  Submit for opted-in students
+                <label>
+                  Venue
+                  <input name="venue" required />
+                </label>
+                <label>
+                  Mode
+                  <select name="mode">
+                    <option>In person</option>
+                    <option>Live online</option>
+                    <option>Asynchronous</option>
+                  </select>
+                </label>
+                <label>
+                  Starts
+                  <input type="datetime-local" required name="begins" />
+                </label>
+                <label>
+                  Ends
+                  <input type="datetime-local" required name="ends" />
+                </label>
+                <button className="btn" disabled={busy}>
+                  Add round
                 </button>
               </form>
-              {closing ? (
-                <div className="notice warn stack">
-                  <b>End this event in the demo?</b>
-                  <p>Registration and new permission requests will close. This cannot be undone.</p>
-                  <div className="row">
-                    <button className="btn secondary" onClick={() => ask(false)}>
-                      Cancel
-                    </button>
+            </details>
+          )}
+          {e.rounds.map((s) => (
+            <section className="stack divider" key={s.id}>
+              <div className="row apart">
+                <h3>{s.label}</h3>
+                <Badge
+                  text={s.closed ? 'Closed' : s.published ? 'Published' : 'Selection pending'}
+                />
+              </div>
+              <small>
+                {range(s)} · {s.mode}
+              </small>
+              {live && !s.closed && (
+                <>
+                  {!s.published && (
+                    <form
+                      className="box stack"
+                      onSubmit={(ev) => {
+                        ev.preventDefault()
+                        const f = new FormData(ev.currentTarget)
+                        send(
+                          'shortlist',
+                          {
+                            event: e.id,
+                            round: s.id,
+                            registrations: f.getAll('entry').map(Number),
+                            expires: f.get('expires'),
+                          },
+                          'Offers sent',
+                        )
+                      }}
+                    >
+                      <h4>Publish shortlist</h4>
+                      <p>Each selected team member receives an individual offer.</p>
+                      {people
+                        .filter(
+                          (r, i) =>
+                            r.ready &&
+                            r.duty === 'Participant' &&
+                            (!r.team || people.findIndex((x) => x.team === r.team) === i),
+                        )
+                        .map((r) => (
+                          <label className="check" key={r.id}>
+                            <input type="checkbox" value={r.id} name="entry" />
+                            {teams.find((t) => t.id === r.team)?.name || r.name}
+                          </label>
+                        ))}
+                      <label>
+                        Respond by
+                        <input type="datetime-local" name="expires" max={s.begins} required />
+                      </label>
+                      <button className="btn" disabled={busy}>
+                        Publish offers
+                      </button>
+                    </form>
+                  )}
+                  <details>
+                    <summary>Reschedule</summary>
+                    <form
+                      className="stack"
+                      onSubmit={(ev) => {
+                        ev.preventDefault()
+                        send(
+                          'move',
+                          { event: e.id, round: s.id, ...fields(ev.currentTarget) },
+                          'Session moved',
+                        )
+                      }}
+                    >
+                      <label>
+                        New start
+                        <input
+                          name="begins"
+                          type="datetime-local"
+                          defaultValue={s.begins}
+                          required
+                        />
+                      </label>
+                      <label>
+                        New end
+                        <input name="ends" type="datetime-local" defaultValue={s.ends} required />
+                      </label>
+                      <label>
+                        Resolve conflicts by
+                        <input name="expires" type="datetime-local" required />
+                      </label>
+                      <button className="btn secondary" disabled={busy}>
+                        Move and notify roster
+                      </button>
+                    </form>
+                  </details>
+                  <details>
+                    <summary>End this session</summary>
+                    <p>
+                      This closes its gate and shortens remaining class overlaps. It cannot be
+                      undone.
+                    </p>
                     <button
                       className="btn danger"
                       disabled={busy}
-                      onClick={() =>
-                        send('close', { event: e.id }, 'You can now verify participation')
-                      }
+                      onClick={() => send('end', { round: s.id, event: e.id }, 'Session ended')}
                     >
-                      End event
+                      Confirm end
                     </button>
-                  </div>
-                </div>
-              ) : (
-                <button className="btn secondary" onClick={() => ask(true)}>
-                  End event and verify participation
-                </button>
+                  </details>
+                </>
               )}
-            </>
+              {people.flatMap((r) =>
+                r.places
+                  .filter((p) => p.round === s.id)
+                  .map((p) => (
+                    <div key={p.id} className="box stack">
+                      <div className="row apart">
+                        <div>
+                          <b>{r.name}</b>
+                          <p>
+                            {r.duty} · {roll(r.student)}
+                          </p>
+                          <small>
+                            {teams.find((t) => t.id === r.team)?.name} {r.ready ? '' : ' · Forming'}
+                          </small>
+                        </div>
+                        <Badge
+                          text={p.scan?.revoked ? 'Revoked' : p.scan ? 'Verified' : p.status}
+                        />
+                      </div>
+                      {p.scan ? (
+                        <>
+                          <small>
+                            Arrival · {instant(p.scan.arrival)} · {p.scan.method}
+                          </small>
+                          {!p.scan.revoked && (
+                            <details>
+                              <summary>Correct this arrival</summary>
+                              <form
+                                className="stack"
+                                onSubmit={(ev) => {
+                                  ev.preventDefault()
+                                  send(
+                                    'revoke',
+                                    { event: e.id, scan: p.scan!.id, ...fields(ev.currentTarget) },
+                                    'Arrival revoked',
+                                  )
+                                }}
+                              >
+                                <label>
+                                  Reason
+                                  <input name="reason" required />
+                                </label>
+                                <button className="btn danger" disabled={busy}>
+                                  Revoke arrival
+                                </button>
+                              </form>
+                            </details>
+                          )}
+                        </>
+                      ) : p.canScan ? (
+                        <details>
+                          <summary>Staffed check-in without QR</summary>
+                          <form
+                            className="stack"
+                            onSubmit={(ev) => {
+                              ev.preventDefault()
+                              send('scan', {
+                                event: e.id,
+                                place: p.id,
+                                method: 'Staffed desk',
+                                confirmed: true,
+                                ...fields(ev.currentTarget),
+                              })
+                            }}
+                          >
+                            <label>
+                              Reason for manual check
+                              <input name="reason" required />
+                            </label>
+                            <label className="check">
+                              <input type="checkbox" required />I verified this student’s campus ID
+                              in person.
+                            </label>
+                            <button className="btn" disabled={busy}>
+                              Record arrival
+                            </button>
+                          </form>
+                        </details>
+                      ) : null}
+                    </div>
+                  )),
+              )}
+            </section>
+          ))}
+          {live && (
+            <details className="box">
+              <summary>Cancel event</summary>
+              <form
+                className="stack"
+                onSubmit={(ev) => {
+                  ev.preventDefault()
+                  send('cancel', { event: e.id, ...fields(ev.currentTarget) }, 'Event cancelled')
+                }}
+              >
+                <p>
+                  This removes all active class matches. To keep verified arrivals, end the session
+                  instead.
+                </p>
+                <label>
+                  Reason
+                  <input required name="reason" />
+                </label>
+                <button className="btn danger" disabled={busy}>
+                  Cancel and notify attendees
+                </button>
+              </form>
+            </details>
           )}
         </>
       )}
     </div>
   )
 }
-export function Review({ proposals }: { proposals: boolean }) {
-  const { events, actor, requests, send, busy } = useApp()
-  const faculty = actor.role === 'Instructor'
-  const [all, show] = useState(false)
-  const cases = requests.filter(
-    (q) => all || (faculty ? !q.recorded || q.correction : q.status === 'Pending'),
-  )
-  const waiting = events.filter((e) => e.status === 'Pending')
+export function Review() {
+  const { events: waiting, send, busy } = useApp()
   return (
     <section className="stack">
-      <div className="row apart wraprow">
-        <h2>
-          {proposals ? 'Event proposals' : faculty ? 'Course decisions' : 'Academic permissions'}
-        </h2>
-        {!proposals && (
-          <button className="btn secondary" onClick={() => show(!all)}>
-            {all ? 'Open only' : 'Show history'}
-          </button>
-        )}
+      <h2>Event proposals</h2>
+      {!waiting.length && <div className="empty">No event proposals awaiting review.</div>}
+      <div className="casegrid">
+        {waiting.map((e) => (
+          <section key={e.id} className="box stack">
+            <h3>{e.title}</h3>
+            <EventFacts event={e} />
+            <form
+              className="stack"
+              onSubmit={(ev) => {
+                ev.preventDefault()
+                send('publish', { event: e.id, ...fields(ev.currentTarget) }, 'Event review sent')
+              }}
+            >
+              <label>
+                Decision
+                <select name="status">
+                  <option value="Live">Approve and publish</option>
+                  <option value="Changes">Request changes</option>
+                  <option value="Rejected">Reject</option>
+                </select>
+              </label>
+              <label>
+                Reason
+                <input
+                  name="reason"
+                  placeholder="Required for changes or rejection"
+                  maxLength={500}
+                />
+              </label>
+              <button className="btn" disabled={busy}>
+                Confirm review
+              </button>
+            </form>
+          </section>
+        ))}
       </div>
-      {proposals ? (
-        <>
-          {!waiting.length && <div className="empty">No event proposals awaiting review.</div>}
-          <div className="casegrid">
-            {waiting.map((e) => (
-              <section key={e.id} className="box stack">
-                <h3>{e.title}</h3>
-                <EventFacts event={e} />
-                <form
-                  className="stack"
-                  onSubmit={(ev) => {
-                    ev.preventDefault()
-                    send(
-                      'publish',
-                      { event: e.id, ...fields(ev.currentTarget) },
-                      'Event review sent',
-                    )
-                  }}
-                >
-                  <label>
-                    Decision
-                    <select name="status">
-                      <option value="Live">Approve and publish</option>
-                      <option value="Changes">Request changes</option>
-                      <option value="Rejected">Reject</option>
-                    </select>
-                  </label>
-                  <label>
-                    Reason
-                    <input
-                      name="reason"
-                      placeholder="Required for changes or rejection"
-                      maxLength={500}
-                    />
-                  </label>
-                  <button className="btn" disabled={busy}>
-                    Confirm review
-                  </button>
-                </form>
-              </section>
-            ))}
-          </div>
-        </>
-      ) : (
-        <>
-          <p>
-            {faculty
-              ? 'Approved absences in your classes. Choose an outcome after the club verifies participation.'
-              : 'Review the requested time for each session. Approval does not change the course record.'}
-          </p>
-          {!cases.length && <div className="empty">No {all ? '' : 'open '}requests here.</div>}
-          <div className="casegrid">
-            {cases.map((q) => (
-              <CaseCard key={q.id} request={q} />
-            ))}
-          </div>
-        </>
-      )}
     </section>
   )
 }

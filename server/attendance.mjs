@@ -55,6 +55,7 @@ export function place(db, r, slot, status = 'Confirmed', expires = null) {
   )
 }
 export function reconcileChoices(db) {
+  const expired = []
   for (const p of db.all(rowsSQL + " WHERE p.status IN ('Offered','Resolve') ORDER BY p.id")) {
     const next =
       p.expires <= clock(db)
@@ -63,6 +64,7 @@ export function reconcileChoices(db) {
           ? 'Confirmed'
           : null
     if (next) {
+      if (next === 'Expired' && p.primaryRound && p.eventStatus === 'Live') expired.push(p)
       db.run('UPDATE places SET status=?,expires=NULL WHERE id=?', next, p.id)
       for (const recipient of [p.student, p.owner])
         db.run(
@@ -73,6 +75,7 @@ export function reconcileChoices(db) {
         )
     }
   }
+  return expired
 }
 export function pass(db, p) {
   return createHmac('sha256', db.one('SELECT secret FROM config').secret)
@@ -195,12 +198,10 @@ export function instructorView(db, actor) {
       for (const row of rows.filter((r) => r.active)) {
         if (!groups.has(row.student))
           groups.set(row.student, { name: row.name, student: row.student, sources: [] })
-        groups
-          .get(row.student)
-          .sources.push({
-            ...row,
-            full: row.begins === m.day + 'T' + m.start && row.ends === m.day + 'T' + m.end,
-          })
+        groups.get(row.student).sources.push({
+          ...row,
+          full: row.begins === m.day + 'T' + m.start && row.ends === m.day + 'T' + m.end,
+        })
       }
       return { ...m, students: Array.from(groups.values()), removed: rows.filter((r) => !r.active) }
     })

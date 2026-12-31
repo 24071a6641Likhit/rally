@@ -2,13 +2,18 @@ import { createContext, useContext } from 'react'
 export type Person = {
   id: string
   name: string
-  role: 'Student' | 'Reviewer' | 'Organizer' | 'Instructor'
+  role: 'Student' | 'Reviewer' | 'Organizer' | 'Instructor' | 'Verifier'
   club: string
 }
 export type Event = {
   id: number
   title: string
   club: string
+  rounds: Round[]
+  mode: string
+  deadline: string
+  endDay: string
+  available: boolean
   owner: string
   art: string
   category: string
@@ -46,8 +51,37 @@ export type Slot = {
   start: string
   end: string
   instructor: string
-  overlapStart: string
-  overlapEnd: string
+  section: string
+  cancelled: number
+  segment: string
+}
+type Window = { id: number; begins: string; ends: string }
+export type Hit = Window & { title: string; event: number }
+export type Round = Window & {
+  event: number
+  label: string
+  venue: string
+  mode: string
+  primaryRound: number
+  published: number
+  closed?: string
+  hits: Hit[]
+}
+export type Place = Window & {
+  round: number
+  event: number
+  title: string
+  label: string
+  mode: string
+  venue: string
+  primaryRound: number
+  status: string
+  expires?: string
+  hits: Hit[]
+  canScan: boolean
+  code?: string
+  closed?: string
+  scan?: { id: number; arrival: string; method: string; revoked?: string }
 }
 export type Row = {
   id: number
@@ -56,34 +90,36 @@ export type Row = {
   name: string
   team: number
   ready: boolean
-  delegated: number
   duty: string
   start: string
   end: string
-  conflicts: Slot[]
-  present: string
+  places: Place[]
 }
-export type Case = Slot & {
-  session: number
+export type Source = Window & {
+  scan: number
+  scheduled: string
+  finish: string
+  title: string
+  label: string
+  club: string
+  duty: string
   name: string
   student: string
-  event: number
-  note: string
-  registration: number
-  status: string
-  reason: string
-  allowedStart?: string
-  allowedEnd?: string
-  duty: string
-  dutyStart: string
-  dutyEnd: string
-  outcome?: string
-  explanation?: string
-  correction?: string
-  present: string
-  recorded: number
-  log: { id: number; name: string; detail: string; created: string }[]
+  arrival: string
+  full: boolean
+  changed?: string
+  closed?: string
 }
+export type Meeting = Slot & {
+  students: { name: string; student: string; sources: Source[] }[]
+  removed: Source[]
+}
+export const roll = (id: string) => 'DEMO-' + id.toUpperCase()
+export const instant = (t: string) => date(t.slice(0, 10)) + ' · ' + time(t.slice(11))
+export const range = (v: Window) =>
+  instant(v.begins) +
+  ' – ' +
+  (v.ends.slice(0, 10) === v.begins.slice(0, 10) ? time(v.ends.slice(11)) : instant(v.ends))
 type Notice = { id: number; event: number; message: string; seen: number; created: string }
 export type State = {
   actor: Person
@@ -93,10 +129,13 @@ export type State = {
   notices: Notice[]
   roster: Row[]
   sessions: Slot[]
-  requests: Case[]
-  progress: { registration: number; status: string }[]
+  classes: Meeting[]
+  now: string
+  invites: { student: string; event: number; team: number; name: string }[]
 }
 export type Actions = {
+  synced: string
+  offline: boolean
   send: (action: string, fields: object, success?: string) => Promise<boolean>
   busy: boolean
   open: (id: number) => void

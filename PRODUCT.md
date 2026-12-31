@@ -1,7 +1,7 @@
 # Rally · Campus events and verified check-ins
 
 **Product specification v2.1 · Dev Duel · Clubs and events**  
-**Status** — Target design for the next build. The [existing prototype](PROTOTYPE-v1.md) uses an earlier approval workflow.
+**Status** — This document describes the target design. See the [local demo](README.md) for implemented features and limitations. The [v1 prototype](PROTOTYPE-v1.md) used an earlier approval workflow.
 
 **v2.1 update.** [Registration conflict rules](#registration-conflict-rules) now block double-booking of confirmed live commitments. Academic clashes remain private warnings. The instructor dashboard still depends on verified arrival.
 

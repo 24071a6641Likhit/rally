@@ -99,11 +99,14 @@ const schemas = {
 }
 export function mutate(store, actor, body) {
   const response = apply(store, actor, body)
-  reconcileChoices(store)
+  for (const p of reconcileChoices(store)) {
+    const student = store.one('SELECT * FROM people WHERE id=?', p.student)
+    apply(store, student, { action: 'leave', event: p.event }, true)
+  }
   reconcile(store)
   return response
 }
-function apply(store, actor, body) {
+function apply(store, actor, body, expired = false) {
   const { all, one, run } = store
   const action = body?.action
   check(Object.hasOwn(schemas, action), 'Unknown action', 400)
@@ -318,12 +321,17 @@ function apply(store, actor, body) {
           )
         }
       }
-      log('Withdrew', who)
+      log(expired ? 'Rescheduled place expired' : 'Withdrew', who)
       return
     }
     case 'duty': {
       owns()
       live()
+      check(
+        b.duty !== 'Participant' || (b.start === e.start && b.end === e.end),
+        'Participants must keep the full session times.',
+        409,
+      )
       valid()
       check(one("SELECT id FROM people WHERE id=? AND role='Student'", b.student))
       const r = one('SELECT * FROM roster WHERE event=? AND student=?', event, b.student)
@@ -484,7 +492,14 @@ function apply(store, actor, body) {
         409,
       )
       const roster = all('SELECT * FROM roster WHERE event=?', event)
-      const chosen = roster.filter((r) => b.registrations.includes(r.id))
+      check(
+        !one("SELECT id FROM places WHERE round=? AND status='Resolve'", slot.id),
+        'Wait for rescheduling decisions before publishing a shortlist.',
+        409,
+      )
+      const chosen = roster.filter(
+        (r) => r.duty === 'Participant' && b.registrations.includes(r.id),
+      )
       check(chosen.length === new Set(b.registrations).size, 'Invalid shortlist.', 409)
       for (const r of roster) {
         if (!chosen.some((c) => c.id === r.id || (r.team && c.team === r.team))) continue
@@ -499,6 +514,13 @@ function apply(store, actor, body) {
     case 'move': {
       owns()
       live()
+      if (round.primaryRound) {
+        check(
+          !one('SELECT id FROM rounds WHERE event=? AND primaryRound=0 AND published=1', event),
+          'The qualifying session cannot move after a shortlist is published.',
+          409,
+        )
+      }
       check(
         b.begins > now && b.begins < b.ends && b.expires > now && b.expires <= b.begins,
         'Set a response deadline before the new start.',

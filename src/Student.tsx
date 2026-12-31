@@ -29,12 +29,14 @@ import {
   span,
   fields,
   categories,
-  kinds,
+  range,
+  instant,
+  roll,
   useApp,
   type Event,
   type Row,
 } from './model'
-import { CaseCard, Badge } from './Workflow'
+import { Block, Passes, Clashes, Badge } from './Workflow'
 import Art from './Art'
 
 function Save({ event: e }: { event: Event }) {
@@ -164,8 +166,8 @@ function Card({ event: e }: { event: Event }) {
           </span>
           <Badge
             text={
-              e.status === 'Ended'
-                ? 'Ended'
+              !e.available && !mine
+                ? 'Closed'
                 : mine
                   ? mine.ready
                     ? 'Registered'
@@ -194,7 +196,7 @@ export function Discover({ onlySaved }: { onlySaved: boolean }) {
       (onlySaved ? saved.includes(e.id) : e.status === 'Live') &&
       (filter === 'All events' || e.category === filter) &&
       (!on || e.day === on) &&
-      (!available || (e.taken < e.capacity && e.status === 'Live')) &&
+      (!available || (e.taken < e.capacity && e.available)) &&
       (format === 'Any format' || (e.maximum > 1 ? 'Teams' : 'Individual') === format) &&
       [e.title, e.club, e.venue, e.category]
         .join(' ')
@@ -315,7 +317,7 @@ export function EventFacts({ event: e }: { event: Event }) {
         </span>
         <span className="fact">
           <Clock3 />
-          {span(e.start, e.end)}
+          {span(e.start, e.end)} {e.endDay && e.endDay !== e.day && ' · ends ' + date(e.endDay)}
         </span>
         <span className="fact">
           <MapPin />
@@ -326,6 +328,25 @@ export function EventFacts({ event: e }: { event: Event }) {
           {size(e)} · {e.capacity - e.taken} places left
         </span>
       </div>
+      <small>
+        {e.mode} · Registration closes {instant(e.deadline || e.rounds[0].ends)} IST
+      </small>
+      {e.rounds.slice(1).map((s) => (
+        <div className="notice" key={s.id}>
+          <b>
+            {s.label} · {s.published ? 'Shortlist published' : 'If selected'}
+          </b>
+          <p>
+            {range(s)} · {s.venue}
+          </p>
+          {!!s.hits.length && !s.published && (
+            <p>
+              Possible clash with {s.hits.map((x) => x.title).join(', ')}. This later round only
+              affects your schedule if you accept a place.
+            </p>
+          )}
+        </div>
+      ))}
       <details>
         <summary>Rules and contact</summary>
         <p>{e.rules || 'No extra requirements.'}</p>
@@ -440,228 +461,163 @@ function Join({ event: e }: { event: Event }) {
     </section>
   )
 }
-function Permission({ event: e, row: r }: { event: Event; row: Row }) {
-  const { requests, busy, send } = useApp()
-  const cases = requests.filter((q) => q.registration === r.id)
-  const pending = r.conflicts.filter(
-    (s) => !cases.some((q) => q.session === s.id && q.status !== 'Changes'),
-  )
-  const approved = cases.filter((q) => q.allowedStart)
-  const needsReview = cases.some((q) => q.status === 'Pending')
-  const next = pending.length
-    ? 0
-    : needsReview
-      ? 1
-      : r.present === 'Unverified'
-        ? 2
-        : approved.some((q) => !q.outcome || q.correction || !q.recorded)
-          ? 3
-          : 4
-  const steps = ['Request', 'Permission', 'Participation', 'Outcome']
-  return (
-    <section className="stack divider">
-      <h3>Academic permissions</h3>
-      {r.conflicts.length > 0 &&
-        (approved.length || pending.length || needsReview ? (
-          <ol className="progress">
-            {steps.map((label, i) => (
-              <li
-                key={label}
-                className={i < next ? 'done' : i === next ? 'now' : ''}
-                aria-current={i === next ? 'step' : undefined}
-              >
-                <b>{i < next ? <Check /> : i + 1}</b>
-                {label}
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="notice warn">No permission was granted. Review the decisions below.</p>
-        ))}
-      {needsReview && (
-        <p className="notice">
-          Waiting for the reviewer. You’ll receive a separate decision for each session.
-        </p>
-      )}
-      <p>
-        Your duty runs from {span(r.start, r.end)}. Permission to miss a class and attendance credit
-        are separate decisions.
-      </p>
-      {r.conflicts.length === 0 && (
-        <p className="notice">
-          No overlap on your saved timetable. Check that all your classes and assessments are
-          listed.
-        </p>
-      )}
-      {pending.length > 0 && (
-        <div className="stack">
-          {pending.map((s) => (
-            <p key={s.id} className="notice warn">
-              <b>
-                {s.course} · {s.kind}
-              </b>
-              <br />
-              Overlap from {span(s.overlapStart, s.overlapEnd)}
-            </p>
-          ))}
-          {!r.ready ? (
-            <p>Reach the team minimum before requesting permission.</p>
-          ) : e.status === 'Live' ? (
-            <>
-              <form
-                className="stack"
-                onSubmit={(ev) => {
-                  ev.preventDefault()
-                  send(
-                    'submit',
-                    { event: e.id, ...fields(ev.currentTarget) },
-                    'Permission request sent',
-                  )
-                }}
-              >
-                <label>
-                  Supporting details
-                  <textarea
-                    name="note"
-                    maxLength={500}
-                    required
-                    placeholder="Explain your role and why you need this time."
-                  />
-                </label>
-                <button className="btn" disabled={busy}>
-                  Request permission for {pending.length} session{pending.length === 1 ? '' : 's'}
-                </button>
-              </form>
-              <small>
-                Submitting locks your event registration. Each session is reviewed separately.
-              </small>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  disabled={busy}
-                  checked={!!r.delegated}
-                  onChange={(ev) =>
-                    send(
-                      'delegate',
-                      { event: e.id, enabled: ev.target.checked },
-                      'Preference saved',
-                    )
-                  }
-                />{' '}
-                Allow the club to submit new conflicts on my behalf
-              </label>
-            </>
-          ) : (
-            <p>Requests are closed for this event.</p>
-          )}
-        </div>
-      )}
-      {cases.map((q) => (
-        <CaseCard key={q.id} request={q} />
-      ))}
-    </section>
-  )
-}
+
 export function EventDetail({ event: e }: { event: Event }) {
-  const { roster, teams, sessions, send, requests, busy, navigate } = useApp()
+  const { actor, roster, teams, accounts, invites, send, busy, dismiss } = useApp()
   const r = roster.find((r) => r.event === e.id)
-  const team = teams.find((t) => t.id === r?.team)
-  const conflicts = sessions.filter((s) => s.day === e.day && s.start < e.end && s.end > e.start)
-  const [leaving, ask] = useState(false)
+  const t = teams.find((t) => t.id === r?.team)
+  const [confirm, set] = useState(false)
+  const slot = e.rounds[0]
+  const pending = invites.filter((i) => i.event === e.id && i.student === actor.id)
   return (
     <div className="stack">
-      <div className="largecover">
-        <Art art={e.art} />
-        <Save event={e} />
-      </div>
-      <EventFacts event={e} />
       {r ? (
         <>
-          <div className="box stack">
-            <div className="row apart">
-              <b className="row">
-                <Check />
-                {r.duty} · {r.ready ? 'Registered' : 'Team forming'}
-              </b>
-              <Badge text={r.present} />
-            </div>
-            {team && (
-              <>
-                <b>
-                  {team.name} · {team.size}/{e.maximum}
-                </b>
-                <p>{team.members}</p>
-                <p>
-                  Invite code <strong>{team.code}</strong> ·{' '}
-                  {team.public ? 'Open team' : 'Private team'}
-                </p>
-                {!r.ready && <small>Still need {e.minimum - team.size} more to compete.</small>}
-              </>
-            )}
+          <div className="row apart">
+            <b>
+              {r.duty} · {e.club}
+            </b>
+            <Badge text={e.status !== 'Live' ? e.status : r.ready ? 'Registered' : 'Forming'} />
           </div>
-          <Permission event={e} row={r} />
+          {!r.ready && (
+            <p className="notice warn">Your team needs {e.minimum} members to unlock passes.</p>
+          )}
+          <Passes event={e} />
+          {t && (
+            <div className="box stack">
+              <div className="row apart">
+                <h3>{t.name}</h3>
+                <Badge text={t.size + ' / ' + e.maximum} />
+              </div>
+              <p>{t.members}</p>
+              <p>
+                Invite code <b>{t.code}</b> · {t.public ? 'Open' : 'Private'}
+              </p>
+              {actor.id === t.captain && e.available && t.size < e.maximum && (
+                <form
+                  className="stack"
+                  onSubmit={(ev) => {
+                    ev.preventDefault()
+                    send(
+                      'invite',
+                      { event: e.id, team: t.id, ...fields(ev.currentTarget) },
+                      'Invitation sent',
+                    )
+                  }}
+                >
+                  <label>
+                    Invite a student
+                    <select name="student" required>
+                      <option value="">Select demo student</option>
+                      {accounts
+                        .filter(
+                          (a) =>
+                            a.role === 'Student' &&
+                            a.id !== actor.id &&
+                            !t.members?.split(', ').includes(a.name),
+                        )
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} · {roll(a.id)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <button className="btn secondary" disabled={busy}>
+                    Send invitation
+                  </button>
+                  {invites
+                    .filter((i) => i.team === t.id)
+                    .map((i) => (
+                      <small key={i.student}>
+                        Pending · {accounts.find((a) => a.id === i.student)?.name}
+                      </small>
+                    ))}
+                </form>
+              )}
+            </div>
+          )}
+          <EventFacts event={e} />
           {e.status === 'Live' &&
-            !requests.some((q) => q.event === e.id) &&
-            (leaving ? (
-              <div className="row">
-                <button className="btn secondary" onClick={() => ask(false)}>
-                  Keep my place
-                </button>
+            !r.places.some((p) => p.scan) &&
+            (confirm ? (
+              <div className="row wraprow">
                 <button
                   className="btn danger"
                   disabled={busy}
                   onClick={async () => {
-                    if (await send('leave', { event: e.id }, 'Registration withdrawn')) ask(false)
+                    if (await send('leave', { event: e.id }, 'Registration withdrawn')) dismiss()
                   }}
                 >
                   Confirm withdrawal
                 </button>
+                <button className="link" onClick={() => set(false)}>
+                  Keep my place
+                </button>
               </div>
             ) : (
-              <button className="link" onClick={() => ask(true)}>
+              <button className="link" onClick={() => set(true)}>
                 Withdraw registration
               </button>
             ))}
         </>
-      ) : e.status === 'Live' ? (
+      ) : (
         <>
-          {conflicts.length ? (
-            <div className="notice warn">
-              <b className="row">
-                <TriangleAlert /> {conflicts.length} academic conflict
-                {conflicts.length > 1 ? 's' : ''}
-              </b>
-              {conflicts.map((s) => (
-                <p key={s.id}>
-                  {s.course} · {s.kind} · {span(s.start, s.end)}
-                </p>
-              ))}
-              <p>You can register and then request permission.</p>
-            </div>
+          <div className="largecover">
+            <Art art={e.art} />
+            <Save event={e} />
+          </div>
+          <EventFacts event={e} />
+          {!e.available ? (
+            <p className="notice">Registration is closed.</p>
           ) : (
-            <div className="notice">
-              No overlaps found in your{' '}
-              <button className="link" onClick={() => navigate('Timetable')}>
-                saved timetable
-              </button>
-              .
-            </div>
+            <>
+              {slot.hits.length ? <Block slot={slot} /> : <Clashes slot={slot} />}
+              {pending.map((i) => (
+                <div key={i.team} className="box stack">
+                  <b>Invitation to {i.name}</b>
+                  <div className="row">
+                    <button
+                      disabled={busy || !!slot.hits.length}
+                      className="btn"
+                      onClick={() =>
+                        send('join', { event: e.id, team: i.team, mode: 'invite' }, 'Team joined')
+                      }
+                    >
+                      Accept invite
+                    </button>
+                    <button
+                      className="link"
+                      onClick={() => send('decline', { event: e.id, team: i.team }, 'Declined')}
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {!slot.hits.length && <Join event={e} />}
+            </>
           )}
-          <Join event={e} />
         </>
-      ) : null}
+      )}
     </div>
   )
 }
 export function MyEvents() {
-  const { roster, events, requests, open, navigate } = useApp()
+  const { events, roster, actor, invites, open, navigate } = useApp()
+  const pending = invites.filter((i) => i.student === actor.id)
   return (
     <section className="stack">
       <h2>My events</h2>
+      {pending.map((i) => (
+        <button className="notice row apart" key={i.team} onClick={() => open(i.event)}>
+          Join {i.name} · {events.find((e) => e.id === i.event)?.title} <ArrowRight />
+        </button>
+      ))}
       {roster.map((r) => {
         const e = events.find((e) => e.id === r.event)!
         return (
-          <button key={r.id} className="box row apart listing" onClick={() => open(r.event)}>
+          <button key={e.id} className="box row apart listing" onClick={() => open(e.id)}>
             <div className="row">
               <div className="tile">
                 <Art art={e.art} />
@@ -669,19 +625,24 @@ export function MyEvents() {
               <div>
                 <h3>{e.title}</h3>
                 <p>
-                  {date(e.day)} · {r.duty} · {span(r.start, r.end)}
+                  {date(e.day)} · {r.duty} · {e.venue}
                 </p>
                 <div className="row wraprow">
-                  <Badge
-                    text={r.ready ? (e.status === 'Ended' ? r.present : 'Registered') : 'Forming'}
-                  />
-                  {r.conflicts.map((s) => (
+                  {r.places.map((p) => (
                     <Badge
-                      key={s.id}
+                      key={p.id}
                       text={
-                        requests.find((q) => q.session === s.id && q.event === e.id)?.outcome ||
-                        requests.find((q) => q.session === s.id && q.event === e.id)?.status ||
-                        s.kind + ' conflict'
+                        p.scan?.revoked
+                          ? 'Revoked'
+                          : p.scan
+                            ? 'Verified'
+                            : p.code
+                              ? 'View pass'
+                              : !r.ready
+                                ? 'Forming'
+                                : p.closed
+                                  ? 'Ended'
+                                  : p.status
                       }
                     />
                   ))}
@@ -694,9 +655,11 @@ export function MyEvents() {
       })}
       {!roster.length && (
         <div className="empty">
-          No registrations yet.{' '}
+          <CalendarDays />
+          <h3>No registrations yet</h3>
+          <p>Join an event to see your team and entry pass here.</p>
           <button className="link" onClick={() => navigate('Discover')}>
-            Explore events
+            Explore events <ArrowRight />
           </button>
         </div>
       )}
@@ -704,83 +667,76 @@ export function MyEvents() {
   )
 }
 export function Timetable() {
-  const { sessions, accounts, send, busy } = useApp()
-  const [adding, add] = useState(false)
+  const { sessions, events, roster, open, now } = useApp()
+  const items = [
+    ...sessions.map((s) => ({
+      begins: s.day + 'T' + s.start,
+      ends: s.day + 'T' + s.end,
+      title: s.course,
+      sub: s.kind + ' · Section ' + s.section,
+      kind: 'Class',
+      event: 0,
+    })),
+    ...roster.flatMap((r) => {
+      const e = events.find((e) => e.id === r.event)!
+      const choices = e.rounds
+        .filter((x) => !x.primaryRound && !x.published && e.status === 'Live')
+        .map((x) => ({ ...x, title: e.title, sub: x.label, kind: 'Conditional' }))
+      return [
+        ...choices,
+        ...r.places.map((p) => ({
+          ...p,
+          sub: p.label + ' · ' + r.duty,
+          kind: p.scan?.revoked ? 'Revoked' : p.scan ? 'Verified' : p.status,
+        })),
+      ]
+    }),
+  ].sort((a, b) => a.begins.localeCompare(b.begins))
   return (
     <section className="stack">
-      <div className="row apart">
-        <h2>Timetable</h2>
-        <button className="btn" onClick={() => add(!adding)}>
-          {adding ? (
-            'Cancel'
-          ) : (
-            <>
-              <Plus />
-              Add session
-            </>
-          )}
-        </button>
-      </div>
-      <p>
-        These one-off classes are used for conflict checks. In this demo, Dr. A. Mehta handles all
-        courses.
-      </p>
-      {adding && (
-        <form
-          className="stack box"
-          onSubmit={async (ev) => {
-            ev.preventDefault()
-            if (await send('session', fields(ev.currentTarget), 'Session added')) add(false)
-          }}
-        >
-          <div className="pair">
-            <label>
-              Course
-              <input name="course" placeholder="CS 203 · Algorithms" required />
-            </label>
-            <label>
-              Type
-              <select name="kind">
-                {kinds.map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Date
-              <input type="date" name="day" required />
-            </label>
-            <label>
-              Start
-              <input type="time" name="start" required />
-            </label>
-            <label>
-              End
-              <input type="time" name="end" required />
-            </label>
+      <h2>My schedule</h2>
+      <p>Classes and event commitments · Demo timetable · IST</p>
+      {Array.from(new Set(items.map((x) => x.begins.slice(0, 10)))).map((day) => (
+        <section className="stack" key={day}>
+          <h3>
+            {day === now.slice(0, 10) ? 'Today · ' : ''}
+            {date(day, true)}
+          </h3>
+          <div className="sheet">
+            {items
+              .filter((x) => x.begins.startsWith(day))
+              .map((x, i) => {
+                const content = (
+                  <>
+                    <b>
+                      {span(x.begins.slice(11), x.ends.slice(11))}
+                      {x.ends.slice(0, 10) !== day ? ' ' + date(x.ends.slice(0, 10)) : ''}
+                    </b>
+                    <div>
+                      <strong>{x.title}</strong>
+                      <small>{x.sub}</small>
+                    </div>
+                    <Badge text={x.kind} />
+                  </>
+                )
+                return x.event ? (
+                  <button key={i} className="line" onClick={() => open(x.event)}>
+                    {content}
+                  </button>
+                ) : (
+                  <div key={i} className="line">
+                    {content}
+                  </div>
+                )
+              })}
           </div>
-          <button className="btn" disabled={busy}>
-            Save session
-          </button>
-        </form>
-      )}
-      {!sessions.length && (
-        <div className="empty">Add your first class to check for conflicts.</div>
-      )}
-      {sessions.map((s) => (
-        <div className="box row apart" key={s.id}>
-          <div>
-            <b>{s.course}</b>
-            <p>
-              {s.kind} · {accounts.find((a) => a.id === s.instructor)?.name}
-            </p>
-          </div>
-          <div>
-            {date(s.day)}
-            <p>{span(s.start, s.end)}</p>
-          </div>
-        </div>
+        </section>
       ))}
+      {!items.length && (
+        <p className="notice">
+          No classes loaded. Confirm your timetable with the academic office.
+        </p>
+      )}
     </section>
   )
 }
