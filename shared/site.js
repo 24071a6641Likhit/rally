@@ -62,6 +62,7 @@ export const schema = z.object({
   criteria: entries({ name: short, detail: long, weight: z.number().min(1).max(100) }),
   experts: entries({ name: short, detail: short, link: url, image }),
   sponsors: entries({ name: short, detail: short, link: url, image }),
+  resourceGuide: long.default(''),
   resources: entries({ name: short, link: url, file: pdf }),
   faqs: entries({ name: short, detail: long }),
   questions: entries({

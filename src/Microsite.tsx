@@ -424,20 +424,22 @@ function remaining(now: string, end: string) {
     'm'
   )
 }
-function Schedule({ e }: { e: Event }) {
+function Schedule({ e, compact = false }: { e: Event; compact?: boolean }) {
   const cfg = e.site
   return (
-    <div className="timeline">
-      {cfg.opens && (
+    <div className={compact ? 'scheduleSummary' : 'timeline'}>
+      {!compact && cfg.opens && (
         <div>
           <b>Registration opens</b>
           <p>{instant(cfg.opens)}</p>
         </div>
       )}
-      <div>
-        <b>Registration deadline</b>
-        <p>{instant(deadline(e))}</p>
-      </div>
+      {!compact && (
+        <div>
+          <b>Registration deadline</b>
+          <p>{instant(deadline(e))}</p>
+        </div>
+      )}
       {e.rounds.map((s, i) => (
         <div key={s.id}>
           <b>
@@ -445,21 +447,24 @@ function Schedule({ e }: { e: Event }) {
             {s.closed ? ' · Ended' : i > 0 && (s.published ? ' · Shortlisted' : ' · If selected')}
           </b>
           <p>
-            {range(s)} · {s.mode} · {s.venue}
+            {range(s)}
+            {compact ? ' IST' : ' · ' + s.mode + ' · ' + s.venue}
           </p>
-          <Rich
-            text={
-              s.primaryRound
-                ? cfg.instructions
-                : s.instructions || cfg.stages.find((a) => a.name === s.label)?.detail || ''
-            }
-          />
-          {!!s.hits?.length && !s.published && (
+          {!compact && (
+            <Rich
+              text={
+                s.primaryRound
+                  ? cfg.instructions
+                  : s.instructions || cfg.stages.find((a) => a.name === s.label)?.detail || ''
+              }
+            />
+          )}
+          {!compact && !!s.hits?.length && !s.published && (
             <small>Possible overlap with {s.hits.map((x) => x.title).join(', ')}</small>
           )}
         </div>
       ))}
-      {cfg.submissions && cfg.submitBy && (
+      {!compact && cfg.submissions && cfg.submitBy && (
         <div>
           <b>Submission deadline</b>
           <p>{instant(cfg.submitBy)}</p>
@@ -483,17 +488,28 @@ function FAQs({ e }: { e: Event }) {
 function Resources({ e }: { e: Event }) {
   return (
     <>
-      {e.site.resources.map((r, i) => (
-        <div key={i} className="box stack">
-          <strong>{r.name}</strong>
-          {r.link && (
-            <a className="link" href={r.link} target="_blank" rel="noreferrer">
-              Open resource <ArrowUpRight />
-            </a>
-          )}
-          {r.file && <FileLink data={r.file} />}
-        </div>
-      ))}
+      {e.site.resourceGuide && <Rich text={e.site.resourceGuide} />}
+      {!!e.site.resources.length && (
+        <ul className="resourceLinks">
+          {e.site.resources.map((r, i) => (
+            <li key={i}>
+              {r.link ? (
+                <a href={r.link} target="_blank" rel="noreferrer">
+                  {r.name}
+                </a>
+              ) : (
+                <span>{r.name}</span>
+              )}
+              {r.file && (
+                <>
+                  {' '}
+                  · <FileLink data={r.file} />
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   )
 }
@@ -542,10 +558,6 @@ function Overview({ e }: { e: Event }) {
           ))}
         </section>
       )}
-      <section>
-        <h2>Timeline</h2>
-        <Schedule e={e} />
-      </section>
       {!!s.awards.length && (
         <section>
           <h2>Prizes & rewards</h2>
@@ -838,7 +850,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
   const tabs = ['Overview', 'Schedule', 'Rules']
   if (s.participants) tabs.push('Participants')
   if (row?.ready && row.duty === 'Participant' && s.submissions) tabs.push('My submissions')
-  if (s.resources.length) tabs.push('Resources')
+  if (s.resourceGuide || s.resources.length) tabs.push('Resources')
   if (e.gallery.length) tabs.push('Project gallery')
   const updates = e.posts.filter((x) => x.kind === 'Update')
   if (s.updates && updates.length) tabs.push('Updates')
@@ -1055,9 +1067,15 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
               <span className="marker" />
               {status}
             </div>
+            {now < s.opens && (
+              <div>
+                <small>Registration opens</small>
+                <strong>{instant(s.opens)} IST</strong>
+              </div>
+            )}
             <div>
-              <small>{now < s.opens ? 'Registration opens' : 'Registration deadline'}</small>
-              <strong>{instant(now < s.opens ? s.opens : deadline(e))} IST</strong>
+              <small>Registration deadline</small>
+              <strong>{instant(deadline(e))} IST</strong>
               {e.available && <p>{remaining(now, deadline(e))} left · demo time</p>}
             </div>
             {s.submissions && s.submitBy && (
@@ -1080,19 +1098,23 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
             )}
             {preview && <small>Preview only · Actions disabled</small>}
           </div>
-          <div className="statsList">
+          <div className="factSchedule">
+            <h2>Event schedule</h2>
+            <Schedule e={e} compact />
+            <button className="link" onClick={() => go('Schedule')}>
+              View full schedule <ArrowRight />
+            </button>
+          </div>
+          <dl className="factGrid">
             {info
               .filter((a) => a[1])
               .map(([k, v]) => (
                 <div key={k}>
-                  <span>{k}</span>
-                  <strong>{v}</strong>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
                 </div>
               ))}
-            <button className="link" onClick={() => go('Schedule')}>
-              View schedule <ArrowRight />
-            </button>
-          </div>
+          </dl>
           <div className="organizerMark">
             {s.logo ? <img src={s.logo} alt="" /> : <Flag />}
             <div>

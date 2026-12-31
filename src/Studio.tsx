@@ -580,6 +580,10 @@ export function Studio({ event }: { event?: Event }) {
     ),
     'Resources & FAQs': () => (
       <>
+        {item('Resource instructions', 'resourceGuide', 'rich')}
+        <p>
+          Select the words you want to link, click Link, and replace https:// with the full URL.
+        </p>
         {repeat('resources', 'Resource')}
         {repeat('faqs', 'FAQ')}
       </>

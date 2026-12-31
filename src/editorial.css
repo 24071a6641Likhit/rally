@@ -278,7 +278,6 @@ button.box:hover,
 .eventTabs,
 .trail,
 .trail button,
-.statsList > div,
 .organizerMark,
 .studioHead,
 .side button,
@@ -416,7 +415,6 @@ button.box:hover,
 .poster h3,
 .postBottom,
 .trail,
-.statsList > div,
 .studioHead,
 .side button {
   justify-content: space-between;
@@ -538,10 +536,9 @@ label.sorter select {
   min-width: 0;
   background: white;
   border: 1px solid var(--border);
-  transition: border-color 0.2s;
 }
 .poster:hover {
-  border-color: #617da6;
+  border-color: #b6c4d6;
 }
 .poster > a {
   display: block;
@@ -553,21 +550,15 @@ label.sorter select {
   aspect-ratio: 2.05;
   background: #d7dee9;
 }
-.picture .print {
-  transition: transform 0.4s ease;
-}
 /* Cool duotones apply only to Rally's stock photography. */
 img.print:not(.custom) {
-  filter: grayscale(1) sepia(.46) hue-rotate(176deg) saturate(1.55) contrast(1.06);
+  filter: grayscale(1) sepia(0.46) hue-rotate(176deg) saturate(1.55) contrast(1.06);
 }
 img.print.sonic:not(.custom) {
-  filter: grayscale(1) sepia(.42) hue-rotate(211deg) saturate(1.35);
+  filter: grayscale(1) sepia(0.42) hue-rotate(211deg) saturate(1.35);
 }
 img.print.court:not(.custom) {
-  filter: grayscale(1) sepia(.48) hue-rotate(143deg) saturate(1.1) brightness(.94);
-}
-.poster:hover .print {
-  transform: scale(1.025);
+  filter: grayscale(1) sepia(0.48) hue-rotate(143deg) saturate(1.1) brightness(0.94);
 }
 .dateplate,
 .square {
@@ -696,7 +687,7 @@ img.print.court:not(.custom) {
 .reading section,
 .reading .timeline,
 .factTop,
-.statsList,
+.scheduleSummary,
 .repeat {
   display: flex;
   flex-direction: column;
@@ -755,7 +746,16 @@ img.print.court:not(.custom) {
 .rich a,
 .reading a:not(.link) {
   text-decoration: underline;
-  color: var(--primary);
+  color: #245fa0;
+  text-underline-offset: 0.15em;
+}
+.resourceLinks {
+  list-style: disc;
+  padding-left: 23px;
+  line-height: 1.8;
+}
+.resourceLinks li + li {
+  margin-top: 8px;
 }
 .rich pre {
   white-space: pre-wrap;
@@ -773,15 +773,13 @@ img.print.court:not(.custom) {
 .factsheet {
   border: 1px solid #bec9da;
   background: white;
-  position: sticky;
-  top: 16px;
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.factsheet > div {
+.factsheet > :is(div, dl) {
   padding: 23px 25px;
 }
-.factsheet > div + div {
+.factsheet > * + * {
   border-top: 1px solid var(--border);
 }
 .factsheet .eyebrow {
@@ -805,26 +803,33 @@ img.print.court:not(.custom) {
 }
 .site .registration-action,
 .site .registration-action:hover:not(:disabled) {
-  background: #345681;
+  background: #2e6bb3;
 }
-.statsList {
-  gap: 12px;
+.factSchedule h2 {
+  font-size: 15px;
+  margin: 0 0 12px;
+}
+.scheduleSummary {
+  gap: 10px;
   font-size: 13px;
 }
-.statsList > div {
-  gap: 12px;
-  align-items: baseline;
-}
-.statsList span {
+.scheduleSummary p,
+.factGrid dt {
   color: var(--muted);
-  white-space: nowrap;
 }
-.statsList strong {
-  text-align: right;
-  font-weight: 580;
+.factSchedule .link {
+  margin-top: 12px;
 }
-.statsList .link {
-  margin-top: 4px;
+.factGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+.factGrid dd {
+  font-weight: 600;
+  margin: 2px 0 0;
 }
 .organizerMark {
   gap: 14px;
@@ -1151,10 +1156,9 @@ img.print.court:not(.custom) {
     width: 100%;
   }
   .factsheet {
-    position: static;
     order: -1;
   }
-  .factsheet > div {
+  .factsheet > :is(div, dl) {
     padding: 16px 18px;
   }
   .factsheet .factTop {
@@ -1166,24 +1170,8 @@ img.print.court:not(.custom) {
     gap: 3px 10px;
     align-items: baseline;
   }
-  .factsheet .statsList {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 14px;
-  }
-  .statsList > div {
-    align-items: start;
-    flex-direction: column;
-    gap: 1px;
-  }
-  .statsList strong {
-    text-align: left;
-  }
   .factsheet .organizerMark {
     padding: 13px 18px;
-  }
-  .factsheet .statsList .link {
-    grid-column: 1/-1;
   }
   .eventTabs button {
     font-size: 13px;

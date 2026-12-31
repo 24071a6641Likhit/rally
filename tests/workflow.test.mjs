@@ -332,7 +332,12 @@ test('published changes keep links stable and verified arrival certificates resp
     ...e,
     deadline: '2027-01-08T19:00',
     endDay: e.day,
-    site: { ...e.site, certificates: 'Verified arrival' },
+    site: {
+      ...e.site,
+      certificates: 'Verified arrival',
+      resourceGuide:
+        '## Get set up\n\n- **Install the tools.** Follow the [setup guide](https://example.org/setup).',
+    },
   }
   assert.throws(
     () => doAs('club', 'revise', { ...change, site: { ...change.site, slug: 'renamed' } }),
@@ -341,6 +346,7 @@ test('published changes keep links stable and verified arrival certificates resp
   doAs('club', 'revise', change)
   assert.throws(() => doAs('club', 'revise', change), /changed/)
   assert.equal(see('anika').events[0].deadline, change.deadline)
+  assert.equal(see('anika').events[0].site.resourceGuide, change.site.resourceGuide)
   doAs('gate', 'scan', scan)
   assert.equal(see('anika').events[0].certificate, undefined)
   doAs('office', 'advance', { now: '2027-01-08T16:35' })
