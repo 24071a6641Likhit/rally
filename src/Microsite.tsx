@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, lazy, Suspense, type ReactNode } from 'react'
+import { CloudDownload, RallyImage } from './CloudFiles'
+import { fileReference } from '../shared/site.js'
 import {
   ArrowRight,
   ArrowLeft,
@@ -12,6 +14,9 @@ import {
   SlidersHorizontal,
   Share2,
   Clock3,
+  Trophy,
+  UsersRound,
+  UserRound,
   Download,
   Flag,
   Check,
@@ -48,35 +53,66 @@ export function Upload({
   label,
   value,
   onChange,
+  onFileName,
   file = false,
+  slides = false,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
+  onFileName?: (name: string) => void
   file?: boolean
+  slides?: boolean
 }) {
   const [error, set] = useState('')
+  const allowed = slides
+    ? [
+        'application/pdf',
+        'application/vnd.ms-powerpoint',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      ]
+    : ['application/pdf']
   return (
     <div className="stack tight">
       <label>
         {label}
         <input
           type="file"
-          accept={file ? 'application/pdf' : 'image/png,image/jpeg,image/webp'}
+          accept={
+            slides
+              ? 'application/pdf,.ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation'
+              : file
+                ? 'application/pdf'
+                : 'image/png,image/jpeg,image/webp'
+          }
           onChange={(ev) => {
             const f = ev.target.files?.[0]
             ev.target.value = ''
             if (!f) return
-            if (
-              f.size > 2000000 ||
-              !(file
-                ? f.type === 'application/pdf'
-                : ['image/png', 'image/jpeg', 'image/webp'].includes(f.type))
-            )
-              return set('Choose a ' + (file ? 'PDF' : 'PNG, JPEG or WebP') + ' up to 2 MB.')
+            const validType = file
+              ? allowed.includes(f.type) ||
+                (slides && /\.(pdf|pptx?)$/i.test(f.name))
+              : ['image/png', 'image/jpeg', 'image/webp'].includes(f.type)
+            if (f.size > 2000000 || !validType)
+              return set(
+                'Choose a ' +
+                  (slides ? 'PDF, PPT or PPTX' : file ? 'PDF' : 'PNG, JPEG or WebP') +
+                  ' up to 2 MB.',
+              )
             const read = new FileReader()
             read.onload = () => {
-              onChange(String(read.result))
+              let result = String(read.result)
+              if (slides && result.startsWith('data:application/octet-stream;')) {
+                const lower = f.name.toLowerCase()
+                const mime = lower.endsWith('.pptx')
+                  ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+                  : lower.endsWith('.ppt')
+                    ? 'application/vnd.ms-powerpoint'
+                    : 'application/pdf'
+                result = result.replace('data:application/octet-stream;', 'data:' + mime + ';')
+              }
+              onChange(result)
+              onFileName?.(f.name)
               set('')
             }
             read.readAsDataURL(f)
@@ -86,8 +122,15 @@ export function Upload({
       {error && <small role="alert">{error}</small>}
       {value && (
         <div className="row">
-          {file ? <FileLink data={value} /> : <img className="sample" src={value} alt={label} />}
-          <button className="link" type="button" onClick={() => onChange('')}>
+          {file ? <FileLink data={value} /> : <RallyImage className="sample" src={value} alt={label} />}
+          <button
+            className="link"
+            type="button"
+            onClick={() => {
+              onChange('')
+              onFileName?.('')
+            }}
+          >
             Remove
           </button>
         </div>
@@ -95,10 +138,18 @@ export function Upload({
     </div>
   )
 }
-export function FileLink({ data }: { data: string }) {
+export function FileLink({ data, name }: { data: string; name?: string }) {
+  const object = fileReference.exec(data)?.[1]
+  const isPptx = object?.endsWith('.pptx') || data.startsWith(
+    'data:application/vnd.openxmlformats-officedocument.presentationml',
+  )
+  const isPpt = object?.endsWith('.ppt') || data.startsWith('data:application/vnd.ms-powerpoint')
+  const fallback = isPptx ? 'submission.pptx' : isPpt ? 'submission.ppt' : 'document.pdf'
+  const label = isPptx ? 'Download PPTX' : isPpt ? 'Download PPT' : 'Download PDF'
+  if (object) return <CloudDownload object={object} name={name || fallback} label={name ? name + ' (' + label + ')' : label} />
   return (
-    <a className="link" download="document.pdf" href={data}>
-      <Download /> Download PDF
+    <a className="link" download={name || fallback} href={data}>
+      <Download /> {name ? `${label} (${name})` : label}
     </a>
   )
 }
@@ -191,6 +242,90 @@ function Cover({ event: e, children }: { event: Event; children?: ReactNode }) {
     </div>
   )
 }
+function EventCard({
+  event: e,
+  registered,
+  now,
+}: {
+  event: Event
+  registered: boolean
+  now: string
+}) {
+  const prize = pool(e)
+  const status = registered
+    ? 'Registered'
+    : e.taken >= e.capacity
+      ? 'Full'
+      : e.available
+        ? 'Registration open'
+        : now < e.site.opens
+          ? 'Opens soon'
+          : 'Closed'
+  const entryIcon = e.maximum === 1 ? <UserRound /> : <UsersRound />
+  const endDate = e.endDay && e.endDay !== e.day ? date(e.endDay) + ' · ' : ''
+  const location = e.mode === 'In person' ? e.venue : [e.mode, e.venue].filter(Boolean).join(' · ')
+
+  return (
+    <article className="eventCard">
+      <div className="eventCardArt">
+        <Art art={e.art} image={e.site.thumbnail || e.site.banner} />
+      </div>
+      <div className="eventCardCopy">
+        <div className="eyebrow" data-category={e.category}>
+          {e.category}
+          {e.site.type !== e.category && (
+            <>
+              <i />
+              {e.site.type}
+            </>
+          )}
+        </div>
+        <h3>{e.title}</h3>
+        <p>{e.club}</p>
+      </div>
+      <div className="eventCardFacts">
+        <span>
+          <CalendarDays />
+          {date(e.day)}
+        </span>
+        <span>
+          <Clock3 />
+          {time(e.start)} – {endDate}
+          {time(e.end)}
+        </span>
+        {location && (
+          <span>
+            <MapPin />
+            {location}
+          </span>
+        )}
+        <span>
+          {entryIcon}
+          {size(e)}
+        </span>
+      </div>
+      <div className="eventCardActions">
+        <span
+          className="eventCardStatus"
+          data-active={status === 'Registered' || status === 'Registration open'}
+        >
+          {status}
+        </span>
+        {prize && (
+          <span className="eventCardPrize">
+            <Trophy />
+            {prize} in prizes
+          </span>
+        )}
+        <EventLink e={e} cls="btn eventCardLink">
+          View event <span className="eventCardLinkName"> · {e.title}</span>
+          <ArrowUpRight />
+        </EventLink>
+      </div>
+      <Save e={e} />
+    </article>
+  )
+}
 export function Discover({ onlySaved }: { onlySaved: boolean }) {
   const { events, saved, roster, now } = useApp()
   const [idx, slide] = useState(0),
@@ -249,168 +384,129 @@ export function Discover({ onlySaved }: { onlySaved: boolean }) {
           </div>
         </Cover>
       )}
-      <div className="browseHead">
-        <h2>
-          {onlySaved ? 'Saved events' : 'Explore events'}{' '}
-          <sup>{list.length.toString().padStart(2, '0')}</sup>
-        </h2>
-        <div className="searchTools">
-          <label className="searchBox">
-            <Search />
-            <input
-              aria-label="Search events and clubs"
-              placeholder="Search events, clubs, tags"
-              type="search"
-              value={q}
-              onChange={(e) => query(e.target.value)}
-            />
-          </label>
-          <button className="btn secondary" aria-expanded={show} onClick={() => filters(!show)}>
-            <SlidersHorizontal /> Filters
-            {mode || format || available || club || day
-              ? ' · ' + [mode, format, available, club, day].filter(Boolean).length
-              : ''}
-          </button>
-        </div>
-      </div>
-      {show && (
-        <div className="box filterPanel">
-          <label className="mobileSort">
-            Sort by
-            <select value={sort} onChange={(ev) => order(ev.target.value)}>
-              {['Featured', 'Soonest', 'Closing first', 'Most popular'].map((o) => (
-                <option key={o}>{o}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Organizer
-            <select value={club} onChange={(ev) => setClub(ev.target.value)}>
-              <option value="">All clubs</option>
-              {Array.from(new Set(all.map((e) => e.club)))
-                .sort()
-                .map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Event date
-            <input type="date" value={day} onChange={(ev) => setDay(ev.target.value)} />
-          </label>
-          <label>
-            Mode
-            <select value={mode} onChange={(ev) => setMode(ev.target.value)}>
-              <option value="">All modes</option>
-              {['In person', 'Live online', 'Hybrid', 'Asynchronous'].map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Entry
-            <select value={format} onChange={(ev) => setFormat(ev.target.value)}>
-              <option value="">All entries</option>
-              <option>Individual</option>
-              <option>Team</option>
-            </select>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={available} onChange={(e) => only(e.target.checked)} />
-            Open and fits my schedule
-          </label>
-          <button
-            className="link"
-            onClick={() => {
-              setMode('')
-              setFormat('')
-              setClub('')
-              setDay('')
-              only(false)
-              category('All')
-              query('')
-            }}
-          >
-            Reset filters
-          </button>
-        </div>
-      )}
-      <div className="browseTabs">
-        <div className="segments">
-          {['All', ...categories].map((c) => (
-            <button key={c} aria-pressed={cat === c} onClick={() => category(c)}>
-              {c === 'All' ? 'All events' : c === 'Workshop' ? 'Workshops' : c}
+      <section className="eventBrowse" aria-label={onlySaved ? 'Saved events' : 'Explore events'}>
+        <div className="browseHead">
+          <h2>
+            {onlySaved ? 'Saved events' : 'Explore events'}{' '}
+            <sup>{list.length.toString().padStart(2, '0')}</sup>
+          </h2>
+          <div className="searchTools">
+            <label className="searchBox">
+              <Search />
+              <input
+                aria-label="Search events and clubs"
+                placeholder="Search events, clubs, tags"
+                type="search"
+                value={q}
+                onChange={(e) => query(e.target.value)}
+              />
+            </label>
+            <button className="btn secondary" aria-expanded={show} onClick={() => filters(!show)}>
+              <SlidersHorizontal /> Filters
+              {mode || format || available || club || day
+                ? ' · ' + [mode, format, available, club, day].filter(Boolean).length
+                : ''}
             </button>
+          </div>
+        </div>
+        {show && (
+          <div className="box filterPanel">
+            <label className="mobileSort">
+              Sort by
+              <select value={sort} onChange={(ev) => order(ev.target.value)}>
+                {['Featured', 'Soonest', 'Closing first', 'Most popular'].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Organizer
+              <select value={club} onChange={(ev) => setClub(ev.target.value)}>
+                <option value="">All clubs</option>
+                {Array.from(new Set(all.map((e) => e.club)))
+                  .sort()
+                  .map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Event date
+              <input type="date" value={day} onChange={(ev) => setDay(ev.target.value)} />
+            </label>
+            <label>
+              Mode
+              <select value={mode} onChange={(ev) => setMode(ev.target.value)}>
+                <option value="">All modes</option>
+                {['In person', 'Live online', 'Hybrid', 'Asynchronous'].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Entry
+              <select value={format} onChange={(ev) => setFormat(ev.target.value)}>
+                <option value="">All entries</option>
+                <option>Individual</option>
+                <option>Team</option>
+              </select>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={available} onChange={(e) => only(e.target.checked)} />
+              Open and fits my schedule
+            </label>
+            <button
+              className="link"
+              onClick={() => {
+                setMode('')
+                setFormat('')
+                setClub('')
+                setDay('')
+                only(false)
+                category('All')
+                query('')
+              }}
+            >
+              Reset filters
+            </button>
+          </div>
+        )}
+        <div className="browseTabs">
+          <div className="segments">
+            {['All', ...categories].map((c) => (
+              <button key={c} aria-pressed={cat === c} onClick={() => category(c)}>
+                {c === 'All' ? 'All events' : c === 'Workshop' ? 'Workshops' : c}
+              </button>
+            ))}
+          </div>
+          <label className="sorter">
+            Sort by{' '}
+            <select value={sort} onChange={(ev) => order(ev.target.value)}>
+              <option>Featured</option>
+              <option>Soonest</option>
+              <option>Closing first</option>
+              <option>Most popular</option>
+            </select>
+          </label>
+        </div>
+        <div className="eventCards">
+          {list.map((e) => (
+            <EventCard
+              key={e.id}
+              event={e}
+              now={now}
+              registered={roster.some((r) => r.event === e.id)}
+            />
           ))}
         </div>
-        <label className="sorter">
-          Sort by{' '}
-          <select value={sort} onChange={(ev) => order(ev.target.value)}>
-            <option>Featured</option>
-            <option>Soonest</option>
-            <option>Closing first</option>
-            <option>Most popular</option>
-          </select>
-        </label>
-      </div>
-      <div className="posters">
-        {list.map((e) => (
-          <article className="poster" key={e.id}>
-            <EventLink e={e}>
-              <div className="picture">
-                <Art art={e.art} image={e.site.thumbnail || e.site.banner} alt={e.site.alt} />
-                <span className="dateplate">
-                  <b>{e.day.slice(-2)}</b>
-                  {new Date(e.day + 'T12:00').toLocaleString('en', { month: 'short' })}
-                </span>
-              </div>
-              <div className="posterCopy">
-                <span className="eyebrow">
-                  {e.category}
-                  <i />
-                  {e.site.type}
-                </span>
-                <h3>
-                  {e.title} <ArrowUpRight />
-                </h3>
-                <p>{e.club}</p>
-                <div className="meta">
-                  <span>
-                    <Clock3 />
-                    {time(e.start)}
-                  </span>
-                  <span>
-                    <MapPin />
-                    {e.venue}
-                  </span>
-                </div>
-                <div className="postBottom">
-                  <span>
-                    {roster.some((r) => r.event === e.id)
-                      ? 'Registered'
-                      : e.taken >= e.capacity
-                        ? 'Full'
-                        : e.available
-                          ? 'Registration open'
-                          : now < e.site.opens
-                            ? 'Opens soon'
-                            : 'Closed'}
-                  </span>
-                  <span>{pool(e) || size(e)}</span>
-                </div>
-              </div>
-            </EventLink>
-            <Save e={e} />
-          </article>
-        ))}
-      </div>
-      {!list.length && (
-        <p className="empty">
-          {onlySaved && !saved.length
-            ? 'Use the bookmark on an event to save it here.'
-            : 'No events match these filters.'}
-        </p>
-      )}
+        {!list.length && (
+          <p className="empty">
+            {onlySaved && !saved.length
+              ? 'Use the bookmark on an event to save it here.'
+              : 'No events match these filters.'}
+          </p>
+        )}
+      </section>
     </>
   )
 }
@@ -473,9 +569,14 @@ function Resources({ e }: { e: Event }) {
     <>
       {!hasContent && <p>No resources have been added yet.</p>}
       {e.site.resourceGuide && <Rich text={e.site.resourceGuide} />}
-      {!!e.site.resources.length && (
+      <ResourceLinks resources={[...e.site.resources].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))} />
+    </>
+  )
+}
+function ResourceLinks({ resources }: { resources: Event['site']['resources'] }) {
+  return resources.length ? (
         <ul className="resourceLinks">
-          {e.site.resources.map((r, i) => (
+          {resources.map((r, i) => (
             <li key={i}>
               {r.link ? (
                 <a href={r.link} target="_blank" rel="noreferrer">
@@ -493,19 +594,18 @@ function Resources({ e }: { e: Event }) {
             </li>
           ))}
         </ul>
-      )}
-    </>
-  )
+  ) : null
 }
 function Overview({ e, prizePool }: { e: Event; prizePool: string }) {
   const s = e.site
+  const pinned = s.resources.filter((resource) => resource.pinned)
   return (
     <>
       <section>
         <h2>About the event</h2>
         <Rich text={e.description} />
         {s.aboutImage && (
-          <img
+          <RallyImage
             src={s.aboutImage}
             alt={s.aboutAlt}
             style={{ width: '100%', maxHeight: 460, objectFit: 'contain' }}
@@ -522,6 +622,7 @@ function Overview({ e, prizePool }: { e: Event; prizePool: string }) {
           </div>
         )}
       </section>
+      {!!pinned.length && <section><h2>Pinned resources</h2><ResourceLinks resources={pinned} /></section>}
       <section>
         <h2>Eligibility</h2>
         <Rich text={s.eligibility} />
@@ -566,26 +667,17 @@ function Overview({ e, prizePool }: { e: Event; prizePool: string }) {
           )}
         </section>
       )}
-      {!!s.criteria.length && (
-        <section>
-          <h2>Judging criteria</h2>
-          {s.criteria.map((c, i) => (
-            <div key={i}>
-              <strong>
-                {c.name} · {c.weight}%
-              </strong>
-              <p>{c.detail}</p>
-            </div>
-          ))}
-        </section>
-      )}
       {(['experts', 'sponsors'] as const).map((key) =>
         s[key].length ? (
           <section key={key}>
-            <h2>{key === 'experts' ? 'Judges & mentors' : 'Sponsors & partners'}</h2>
+            <h2>
+              {key === 'experts'
+                ? 'Mentors & guests'
+                : 'Sponsors & partners'}
+            </h2>
             {s[key].map((a, i) => (
               <div key={i} className="row">
-                {a.image && <img className="portrait" src={a.image} alt="" />}
+                {a.image && <RallyImage className="portrait" src={a.image} alt="" />}
                 <div>
                   {a.link ? <a href={a.link}>{a.name} ↗</a> : <b>{a.name}</b>}
                   <p>{a.detail}</p>
@@ -686,16 +778,16 @@ export function ProjectBody({ p }: { p: Project }) {
       <h3>{p.title}</h3>
       <Rich text={p.summary} />
       {p.repo && (
-        <a className="link" href={p.repo}>
+        <a className="link" href={p.repo} target="_blank" rel="noreferrer">
           Repository ↗
         </a>
       )}
       {p.video && (
-        <a className="link" href={p.video}>
+        <a className="link" href={p.video} target="_blank" rel="noreferrer">
           Demo video ↗
         </a>
       )}
-      {p.file && <FileLink data={p.file} />}
+      {p.file && <FileLink data={p.file} name={p.fileName} />}
     </>
   )
 }
@@ -704,10 +796,14 @@ function SubmitRound({ e, round }: { e: Event; round: number }) {
     s = e.site,
     p = e.projects.find((x) => x.round === round)
   const [file, attach] = useState(p?.file || '')
+  const [fileName, setFileName] = useState(p?.fileName || '')
+  const [revision, setRevision] = useState(p?.revision ?? 0)
+  const changed = (p?.revision ?? 0) !== revision
   const can =
     now >= s.submitFrom &&
     now < s.submitBy &&
     !e.released &&
+    !e.galleryReleased &&
     !p?.locked &&
     ['Live', 'Ended'].includes(e.status)
   return (
@@ -725,15 +821,36 @@ function SubmitRound({ e, round }: { e: Event; round: number }) {
       ) : (
         <form
           className="stack"
-          onSubmit={(ev) => {
+          onSubmit={async (ev) => {
             ev.preventDefault()
-            send(
-              'submit',
-              { event: e.id, round, ...Object.fromEntries(new FormData(ev.currentTarget)), file },
-              'Project submitted',
+            if (
+              await send(
+                'submit',
+                {
+                  event: e.id,
+                  round,
+                  revision,
+                  ...Object.fromEntries(new FormData(ev.currentTarget)),
+                  file,
+                  fileName,
+                },
+                'Project submitted',
+              )
             )
+              setRevision(revision + 1)
           }}
         >
+          {changed && p && (
+            <div className="notice warn stack" role="alert">
+              <p>
+                A newer submission is available. Compare it with your edits below before updating.
+              </p>
+              <ProjectBody p={p} />
+              <button type="button" className="link" onClick={() => setRevision(p.revision)}>
+                I reviewed this version. Keep my edits
+              </button>
+            </div>
+          )}
           {p && <b>Submitted · You can update your entry</b>}
           <label>
             Project name
@@ -753,11 +870,13 @@ function SubmitRound({ e, round }: { e: Event; round: number }) {
           </label>
           <Upload
             file
-            label={'Project PDF' + (s.requireFile ? ' *' : ' (optional)')}
+            slides
+            label={'Project file (PDF, PPT or PPTX)' + (s.requireFile ? ' *' : ' (optional)')}
             value={file}
             onChange={attach}
+            onFileName={setFileName}
           />
-          <button className="btn" disabled={busy}>
+          <button className="btn" disabled={busy || changed}>
             {p ? 'Update project' : 'Submit project'}
           </button>
         </form>
@@ -829,7 +948,10 @@ export function Discussion({ e, moderate = false }: { e: Event; moderate?: boole
   )
 }
 
-export function Microsite({ event: e, preview = false }: { event: Event; preview?: boolean }) {
+export function Microsite({ event: e, preview = false, editPanels }: {
+  event: Event; preview?: boolean
+  editPanels?: { cover: ReactNode; overview: ReactNode; rules: ReactNode }
+}) {
   const { now, roster, navigate } = useApp(),
     s = e.site
   const row = preview ? undefined : roster.find((x) => x.event === e.id)
@@ -848,13 +970,11 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
   if (e.gallery.length) tabs.push('Project gallery')
   const updates = e.posts.filter((x) => x.kind === 'Update')
   if (s.updates && updates.length) tabs.push('Updates')
-  if (e.released && s.leaderboard && e.results.length) tabs.push('Leaderboard')
-  if (e.released && e.results.length) tabs.push('Results')
   const tab =
     tabs.includes(current) || (!preview && current === 'Registration') ? current : 'Overview'
   function go(t: string) {
     select(t)
-    if (!preview) history.pushState(null, '', location.pathname + '#' + t.replaceAll(' ', '-'))
+    if (!preview) history.pushState(null, '', location.pathname + location.search + '#' + t.replaceAll(' ', '-'))
     requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'start' }))
   }
   const conflict = !!e.rounds[0]?.hits.length,
@@ -895,6 +1015,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
     now >= s.submitFrom &&
     now < s.submitBy &&
     !e.released &&
+    !e.galleryReleased &&
     ['Live', 'Ended'].includes(e.status) &&
     !!row?.places.some((p) => p.status === 'Confirmed')
   const info = [
@@ -940,6 +1061,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
         </div>
       )}
       <Cover event={e} />
+      {editPanels && <details className="sheet panel"><summary>Edit title and banner</summary>{editPanels.cover}</details>}
       <div className="eventTabs" ref={ref}>
         {tabs.map((t) => (
           <button key={t} onClick={() => go(t)} aria-current={tab === t ? 'page' : undefined}>
@@ -958,6 +1080,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
                 </div>
                 <h2 className="eventHeading">{s.tagline || e.title}</h2>
               </div>
+              {editPanels && <details className="sheet panel"><summary>Edit summary and description</summary>{editPanels.overview}</details>}
               <Overview e={e} prizePool={total} />
             </>
           ) : (
@@ -971,6 +1094,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
               </div>
               {tab === 'Rules' && (
                 <>
+                  {editPanels && <details className="sheet panel"><summary>Edit rules</summary>{editPanels.rules}</details>}
                   <Rich text={e.rules} />
                   <h3>Eligibility</h3>
                   <Rich text={s.eligibility} />
@@ -1006,8 +1130,8 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
                   <Rich text={s.brief} />
                   {row?.team && (
                     <p>
-                      One shared submission per team per round. Changes replace your team's last
-                      entry.
+                      Your team shares one submission per round. If a teammate submits changes, you
+                      can compare versions before updating.
                     </p>
                   )}
                   {row?.places
@@ -1024,23 +1148,6 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
                     <Rich text={p.summary} />
                   </section>
                 ))}
-              {(tab === 'Results' || tab === 'Leaderboard') &&
-                e.rounds.map((r) => {
-                  const list = e.results.filter((p) => p.round === r.id)
-                  return list.length ? (
-                    <section key={r.id}>
-                      <h3>{r.label}</h3>
-                      {list.slice(0, tab === 'Results' ? 3 : undefined).map((p, i) => (
-                        <div key={i} className="row apart box">
-                          <strong>
-                            #{i + 1} · {p.title}
-                          </strong>
-                          <b>{p.score}/100</b>
-                        </div>
-                      ))}
-                    </section>
-                  ) : null
-                })}
               {tab === 'Registration' &&
                 (needs && !row && !conflict && e.available ? (
                   <Application e={e} />
@@ -1066,7 +1173,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
               <div>
                 <small>Registration deadline</small>
                 <strong>{instant(deadline(e))} IST</strong>
-                {e.available && <p>{remaining(now, deadline(e))} left · demo time</p>}
+                {e.available && <p>{remaining(now, deadline(e))} left</p>}
               </div>
               {s.submissions && s.submitBy && (
                 <div>
@@ -1103,7 +1210,7 @@ export function Microsite({ event: e, preview = false }: { event: Event; preview
                 ))}
             </dl>
             <div className="organizerMark">
-              {s.logo ? <img src={s.logo} alt="" /> : <Flag />}
+              {s.logo ? <RallyImage src={s.logo} alt="" /> : <Flag />}
               <div>
                 <small>Organized by</small>
                 <strong>{e.club}</strong>

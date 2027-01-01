@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, Ticket, CalendarClock, TriangleAlert } from 'lucide-react'
-import { useApp, roll, instant, range, type Event, type Place, type Hit, type Round } from './model'
+import { Ticket, TriangleAlert } from 'lucide-react'
+import { useApp, roll, instant, range, type Event, type Hit, type Round } from './model'
 
 export function Badge({ text }: { text: string }) {
-  const tone = ['Live', 'Open', 'Registered', 'Confirmed', 'Verified'].includes(text)
+  const tone = ['Live', 'Open', 'Registered', 'Confirmed', 'Verified', 'Joined'].includes(text)
     ? 'green'
     : ['Cancelled', 'Revoked', 'Full', 'Declined'].includes(text)
       ? 'red'
-      : ['Pending', 'Changes', 'Forming', 'Resolve', 'Offered', 'Conflict'].includes(text)
+      : ['Pending', 'Requested', 'Changes', 'Forming', 'Resolve', 'Offered', 'Conflict'].includes(
+            text,
+          )
         ? 'orange'
         : ''
   return <span className={'badge ' + tone}>{text}</span>
@@ -40,7 +42,7 @@ export function Block({ slot }: { slot: Round }) {
     </div>
   )
 }
-function TicketPass({ code, id }: { code: string; id: number }) {
+function TicketPass({ code, id, rollNumber }: { code: string; id: number; rollNumber?: string }) {
   const { actor } = useApp()
   const [url, set] = useState('')
   useEffect(() => {
@@ -63,7 +65,7 @@ function TicketPass({ code, id }: { code: string; id: number }) {
           <Ticket /> Entry pass
         </b>
         <h3>{actor.name}</h3>
-        <small>{roll(actor.id)}</small>
+        <small>{rollNumber || roll(actor.id)}</small>
         <strong className="passcode">{code}</strong>
         <p>Show your pass and campus ID at the gate.</p>
         <button
@@ -82,29 +84,6 @@ function TicketPass({ code, id }: { code: string; id: number }) {
         </button>
       </div>
       {url && <img src={url} alt="QR for the displayed entry pass" />}
-    </div>
-  )
-}
-export function Clashes({ slot }: { slot: Place | Round }) {
-  const { sessions } = useApp()
-  const warnings = sessions.filter(
-    (s) => s.day + 'T' + s.start < slot.ends && s.day + 'T' + s.end > slot.begins,
-  )
-  if (!warnings.length || slot.mode === 'Asynchronous') return null
-  return (
-    <div className="notice warn">
-      <b className="row">
-        <CalendarClock />
-        Class overlap · private
-      </b>
-      {warnings.map((s) => (
-        <p key={s.id}>
-          {s.course} · {s.kind} · {s.start}–{s.end}
-        </p>
-      ))}
-      <small>
-        A class overlap alone won't block registration. Your instructor decides attendance.
-      </small>
     </div>
   )
 }
@@ -127,22 +106,15 @@ export function Passes({ event: e }: { event: Event }) {
           <small>
             {range(p)} · {p.venue} · {p.mode}
           </small>
-          {p.scan ? (
+          {p.scan?.venue && p.scan.venue !== p.venue && <small>Check-in recorded at {p.scan.venue}</small>}
+          {p.scan?.revoked ? (
             <div className="notice">
-              <b className="row">
-                <CheckCircle2 />
-                {p.scan.revoked ? 'Arrival revoked' : 'Arrival verified'} ·{' '}
-                {instant(p.scan.arrival)}
-              </b>
-              <p>
-                {p.scan.revoked
-                  ? 'This check-in has been removed from active class lists.'
-                  : 'Your arrival is recorded. Your instructor decides academic attendance separately.'}
-              </p>
+              <b>Arrival revoked · {instant(p.scan.arrival)}</b>
+              <p>This check-in has been removed from active class lists.</p>
               <small>Report errors to {e.contact}</small>
             </div>
-          ) : p.code ? (
-            <TicketPass id={p.id} code={p.code} />
+          ) : !p.scan && p.code ? (
+            <TicketPass id={p.id} code={p.code} rollNumber={r.rollNumber} />
           ) : null}
           {p.expires && e.status === 'Live' && !p.closed && (
             <div className="notice warn stack">
@@ -212,7 +184,6 @@ export function Passes({ event: e }: { event: Event }) {
               )}
             </div>
           )}
-          {!p.closed && p.status === 'Confirmed' && <Clashes slot={p} />}
         </section>
       ))}
     </>

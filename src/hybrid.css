@@ -3,12 +3,41 @@
 .staff {
   --primary: #354f78;
   --border: #d7dee9;
-  background: #f6f8fc;
+  background: var(--paper);
   min-height: 100dvh;
   color: #182233;
 }
 .staff .topbar {
   height: 72px;
+}
+.topbar.clubTopbar {
+  gap: clamp(14px, 2vw, 34px);
+}
+.clubTopbar nav {
+  gap: 18px;
+}
+.workspacePicker select {
+  max-width: 186px;
+}
+@media (max-width: 1160px) {
+  .topbar.clubTopbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: auto;
+    gap: 0;
+    padding-top: 10px;
+  }
+  .clubTopbar nav {
+    grid-row: 2;
+    grid-column: span 2;
+    overflow-x: auto;
+    height: 48px;
+  }
+}
+@media (max-width: 430px) {
+  .workspacePicker select {
+    max-width: 126px;
+  }
 }
 .staff .logo img {
   filter: hue-rotate(-83deg) brightness(0.74);
@@ -16,13 +45,6 @@
 .staff .avatar {
   background: #e2e9f4;
   color: #354f78;
-}
-.staff .btn:hover:not(:disabled) {
-  background: #263c60;
-  color: white;
-}
-.staff .btn.danger:hover {
-  background: #803f51;
 }
 .staff .btn.secondary:hover:not(:disabled) {
   color: var(--primary);
@@ -74,55 +96,65 @@
 .staff .panel {
   padding: 24px;
 }
-.staff .periodList {
-  overflow: hidden;
+.classRoster {
+  display: grid;
+  gap: 16px;
 }
-.periodList button,
-.rosterline {
-  display: block;
+.classRosterControls {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px 20px;
+  align-items: end;
+}
+.classRosterControls label {
+  margin-bottom: 4px;
+}
+.classRosterControls input,
+.classRosterControls select {
+  min-height: 44px;
+  padding-block: 8px;
+}
+.classRosterDate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.classRosterDate input {
+  flex: 1;
+  width: 145px;
+}
+.classRosterDate button {
+  flex-shrink: 0;
+}
+.classRosterDate .btn {
+  min-height: 44px;
+}
+.classRoster table {
   width: 100%;
-  padding: 19px 22px;
-  border-bottom: 1px solid #edf1f7;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
-.periodList b,
-.sheet small,
-.evidenceDetail b {
+.classRoster th,
+.classRoster td {
+  border: 1px solid var(--border);
+  padding: 9px 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.classRoster th {
+  background: var(--tint);
+  font-weight: 650;
+}
+.classRoster th:first-child {
+  width: 62%;
+}
+.sheet small {
   display: block;
 }
-.periodList button b {
-  margin: 6px 0 3px;
-  font-size: 16px;
-}
-.periodList button:last-child,
 .rosterline:last-child,
 .line:last-child {
   border-bottom: 0;
-}
-.periodList .chosen,
-.periodList button:hover {
-  background: #e2e9f4;
-  box-shadow: inset 4px 0 #354f78;
-}
-.periodList .chosen b,
-.periodList .chosen small,
-.periodList .chosen span {
-  color: #354f78;
-}
-.periodList span {
-  font-weight: 700;
-  gap: 6px;
-  font-size: 14px;
-}
-.periodList span svg {
-  width: 16px;
-}
-.staff .guide {
-  padding: 13px 16px;
-
-  font-size: 13px;
-  line-height: 1.55;
-  background: #edf1f7;
-  color: #39475b;
 }
 .overline {
   text-decoration: none;
@@ -133,44 +165,11 @@
   color: var(--primary);
   margin-bottom: 6px;
 }
-.staff .datepicker {
-  gap: 3px;
-}
-.staff .datepicker input {
-  width: 155px;
-}
-.staff .datepicker .btn {
-  margin-left: 8px;
-}
-.evidence {
-  border-top: 1px solid var(--border);
-  padding-top: 19px;
-  gap: 14px;
-}
-.evidence h4 {
-  margin: 0;
-  font-size: 18px;
-  letter-spacing: -0.02em;
-}
-.evidenceDetail {
-  background: #f6f8fc;
-  border: 1px solid #edf1f7;
-
-  padding: 16px;
-  display: grid;
-  gap: 16px;
-}
-.evidenceDetail .pair {
-  padding-top: 13px;
-  border-top: 1px solid var(--border);
-}
-.evidenceDetail .pair b {
-  font-size: 14px;
-  margin-top: 4px;
-}
 .rosterline {
   display: flex;
+  width: 100%;
   padding: 13px 4px;
+  border-bottom: 1px solid #edf1f7;
 }
 button.rosterline:hover {
   color: var(--primary);
@@ -260,16 +259,6 @@ div.line > div {
   .deskLayout {
     grid-template-columns: 1fr;
   }
-  .periodList {
-    display: flex;
-    overflow-x: auto !important;
-  }
-  .periodList button {
-    min-width: 245px;
-    padding: 15px;
-    border-bottom: none;
-    border-right: 1px solid var(--border);
-  }
   .staff .panel {
     padding: 18px;
   }
@@ -308,6 +297,15 @@ div.line > div {
     font-size: 13px;
   }
 }
+@media (max-width: 640px) {
+  .classRosterControls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .classRosterDate {
+    justify-self: start;
+    max-width: 100%;
+  }
+}
 @media (max-width: 520px) {
   .pass {
     flex-direction: column-reverse;
@@ -330,15 +328,6 @@ div.line > div {
   }
   .pass .link {
     margin: auto;
-  }
-  .staff .datepicker input {
-    width: 135px;
-  }
-  .staff .datepicker .icon {
-    width: 33px;
-  }
-  .staff .datepicker .btn {
-    margin: 0;
   }
   .staff .row.apart {
     flex-wrap: wrap;

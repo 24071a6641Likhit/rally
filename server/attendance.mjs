@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { canManageEvent, canVerifyEvent, notifyEventStaff } from './clubs.mjs'
 
 export class Problem extends Error {
   constructor(message, status = 400) {
@@ -9,7 +10,9 @@ export class Problem extends Error {
 export function check(ok, msg = 'This action is unavailable for this account.', status = 403) {
   if (!ok) throw new Problem(msg, status)
 }
-export const clock = (db) => db.one('SELECT clock FROM config').clock
+export const clock = (db) =>
+  db.one('SELECT clock FROM config').clock ??
+  new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16)
 export const later = (a, b) => (a > b ? a : b)
 export const earlier = (a, b) => (a < b ? a : b)
 export const overlap = (a, b) => a.begins < b.ends && b.begins < a.ends
@@ -54,11 +57,11 @@ export function place(db, r, slot, status = 'Confirmed', expires = null) {
     expires,
   )
 }
-export function reconcileChoices(db) {
+export function reconcileChoices(db, now = clock(db)) {
   const expired = []
   for (const p of db.all(rowsSQL + " WHERE p.status IN ('Offered','Resolve') ORDER BY p.id")) {
     const next =
-      p.expires <= clock(db)
+      p.expires <= now
         ? 'Expired'
         : p.status === 'Resolve' && !conflicts(db, p.student, p).length
           ? 'Confirmed'
@@ -66,13 +69,9 @@ export function reconcileChoices(db) {
     if (next) {
       if (next === 'Expired' && p.primaryRound && p.eventStatus === 'Live') expired.push(p)
       db.run('UPDATE places SET status=?,expires=NULL WHERE id=?', next, p.id)
-      for (const recipient of [p.student, p.owner])
-        db.run(
-          'INSERT INTO notices(recipient,event,message) VALUES(?,?,?)',
-          recipient,
-          p.event,
-          p.label + ' · ' + next,
-        )
+      const message = p.label + ' · ' + next
+      db.run('INSERT INTO notices(recipient,event,message) VALUES(?,?,?)', p.student, p.event, message)
+      notifyEventStaff(db, p.event, message)
     }
   }
   return expired
@@ -84,11 +83,8 @@ export function pass(db, p) {
     .slice(0, 12)
     .toUpperCase()
 }
-export function canVerify(actor, e) {
-  return actor.id === e.owner || (actor.role === 'Verifier' && actor.club === e.club)
-}
 export function checkIn(db, actor, e, b) {
-  check(canVerify(actor, e))
+  check(canVerifyEvent(db, actor, e))
   const p = db.one(rowsSQL + ' WHERE p.id=? AND r.event=?', b.place, e.id)
   check(
     p &&
@@ -101,7 +97,7 @@ export function checkIn(db, actor, e, b) {
   )
   check(b.confirmed, 'Confirm the campus ID in person.', 400)
   if (b.method === 'QR') check(b.code === pass(db, p), 'Invalid or outdated pass.', 400)
-  else check(actor.id === e.owner && b.reason, 'A supervisor and reason are required.')
+  else check(canManageEvent(db, actor, e) && b.reason, 'A supervisor and reason are required.')
   const existing = db.one('SELECT * FROM scans WHERE place=?', p.id)
   if (existing) {
     check(!existing.revoked, 'This arrival has been revoked.', 409)
@@ -120,12 +116,13 @@ export function checkIn(db, actor, e, b) {
   )
   check(!clash, 'Conflicting arrival. Ask the coordinator to check the earlier entry.', 409)
   db.run(
-    'INSERT INTO scans(place,arrival,verifier,method,reason) VALUES(?,?,?,?,?)',
+    'INSERT INTO scans(place,arrival,verifier,method,reason,venue) VALUES(?,?,?,?,?,?)',
     p.id,
     now,
     actor.id,
     b.method,
     b.reason,
+    p.venue,
   )
   db.run(
     'INSERT INTO notices(recipient,event,message) VALUES(?,?,?)',
@@ -147,7 +144,7 @@ export function reconcile(db) {
    WHERE a.revoked IS NULL AND e.status!='Cancelled'`)
   for (const a of evidence) {
     for (const m of db.all(
-      `SELECT m.* FROM meetings m JOIN enrollments n ON n.meeting=m.id
+      `SELECT m.* FROM meetings m JOIN dated_enrollments n ON n.meeting=m.id
     WHERE n.student=? AND m.cancelled=0 AND m.day BETWEEN ? AND ?`,
       a.student,
       a.arrival.slice(0, 10),
@@ -188,21 +185,32 @@ export function instructorView(db, actor) {
     .all('SELECT * FROM meetings WHERE instructor=? ORDER BY day,start', actor.id)
     .map((m) => {
       const rows = db.all(
-        `SELECT x.*,a.arrival,a.method,r.student,r.duty,u.name,e.title,e.club,s.label,s.venue,s.begins scheduled,s.ends finish,s.closed
+        `SELECT x.*,a.arrival,a.method,r.student,r.duty,u.name,
+    coalesce(academic.value,nullif(trim(json_extract(i.profile,'$.rollNumber')),'')) rollNumber,e.title,e.club,s.label,a.venue,s.begins scheduled,s.ends finish,s.closed
     FROM matches x JOIN scans a ON a.id=x.scan JOIN places p ON p.id=a.place
-    JOIN roster r ON r.id=p.registration JOIN people u ON u.id=r.student JOIN rounds s ON s.id=p.round JOIN events e ON e.id=r.event
-    WHERE x.meeting=? ORDER BY u.name,a.arrival`,
+    JOIN roster r ON r.id=p.registration JOIN people u ON u.id=r.student LEFT JOIN identities i ON i.person=u.id
+    LEFT JOIN academic_identifiers academic ON academic.person=r.student AND academic.kind='Student'
+    JOIN rounds s ON s.id=p.round JOIN events e ON e.id=r.event
+    WHERE x.meeting=? AND x.active=1 AND a.revoked IS NULL AND ?=0
+      AND EXISTS (SELECT 1 FROM dated_enrollments n WHERE n.meeting=x.meeting AND n.student=r.student)
+    ORDER BY u.name,a.arrival`,
         m.id,
+        m.cancelled,
       )
       const groups = new Map()
-      for (const row of rows.filter((r) => r.active)) {
+      for (const row of rows) {
         if (!groups.has(row.student))
-          groups.set(row.student, { name: row.name, student: row.student, sources: [] })
+          groups.set(row.student, {
+            name: row.name,
+            student: row.student,
+            rollNumber: row.rollNumber,
+            sources: [],
+          })
         groups.get(row.student).sources.push({
           ...row,
           full: row.begins === m.day + 'T' + m.start && row.ends === m.day + 'T' + m.end,
         })
       }
-      return { ...m, students: Array.from(groups.values()), removed: rows.filter((r) => !r.active) }
+      return { ...m, students: Array.from(groups.values()) }
     })
 }

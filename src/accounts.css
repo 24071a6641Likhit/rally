@@ -1,0 +1,207 @@
+.authPage {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(460px, 54fr);
+  background: white;
+}
+.authArt {
+  background: #1b2d49;
+  color: white;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  padding: clamp(24px, 4vw, 80px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.authPrint {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  max-height: 76dvh;
+  aspect-ratio: 1;
+  grid-template-rows: 1fr 1fr;
+  min-height: 0;
+}
+.authPrint img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  object-fit: cover;
+}
+.authCaption {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 18px;
+  font:
+    500 12px 'IBM Plex Mono',
+    monospace;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.authBody {
+  display: grid;
+  place-items: center;
+  padding: 48px clamp(32px, 5vw, 88px);
+}
+.authForm {
+  width: min(100%, 400px);
+  min-width: 0;
+}
+.authForm.wide {
+  width: min(100%, 590px);
+}
+.authForm .logo {
+  display: flex;
+  align-items: center;
+  margin-bottom: clamp(36px, 7vh, 82px);
+}
+.authForm h1 {
+  font-size: clamp(32px, 3vw, 44px);
+  line-height: 1.08;
+  margin-bottom: 12px;
+}
+.authForm form {
+  margin-top: 30px;
+  gap: 20px;
+}
+.authForm input,
+.authForm select,
+.authForm .btn {
+  min-height: 48px;
+}
+.authForm .btn {
+  justify-content: center;
+}
+.authForm .forgot {
+  align-self: flex-end;
+  margin-top: -10px;
+}
+.authSwitch {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 26px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.passwordField {
+  position: relative;
+  margin-top: 6px;
+}
+.passwordField input {
+  padding-right: 48px;
+}
+.passwordField button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 46px;
+  display: grid;
+  place-items: center;
+  color: var(--primary);
+}
+.profileFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.codeRow,
+.accessRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.codeRow label {
+  flex: 1;
+}
+.codeRow .link {
+  margin-top: 24px;
+}
+.accessRow .row {
+  align-items: end;
+}
+.accessRow h3 {
+  font-size: 20px;
+}
+.accessRow label {
+  max-width: 100%;
+}
+@media (max-width: 850px) {
+  .authArt {
+    display: none;
+  }
+  .authPage {
+    grid-template-columns: 100%;
+  }
+  .authBody {
+    padding: 36px 6%;
+  }
+}
+@media (max-width: 550px) {
+  .profileFields {
+    grid-template-columns: 100%;
+  }
+  .accessRow .row,
+  .accessRow label {
+    width: 100%;
+  }
+}
+
+.settingsPage {
+  max-width: 1050px;
+  margin: 0 auto;
+}
+.settingsPage h1 {
+  font-size: clamp(30px, 4vw, 40px);
+  letter-spacing: -0.04em;
+}
+.settingsGrid {
+  display: grid;
+  grid-template-columns: 215px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 5vw, 70px);
+}
+.settingsGrid aside button {
+  width: 100%;
+  padding: 14px 16px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+.settingsGrid aside button:hover {
+  background: var(--tint);
+}
+.settingsGrid aside button[aria-current] {
+  background: var(--action);
+  color: white;
+}
+.settingsContent {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settingsContent form .btn {
+  align-self: start;
+}
+.settingsContent h2 {
+  font-size: 26px;
+}
+@media (max-width: 760px) {
+  .settingsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settingsGrid aside {
+    display: flex;
+    overflow: auto;
+  }
+  .settingsGrid aside button {
+    width: auto;
+    padding: 12px 10px;
+    font-size: 14px;
+  }
+}

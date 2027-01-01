@@ -1,7 +1,14 @@
+import { candidates } from './invitations.mjs'
+import { changeEmailInvite, clearExpiredInviteLinks, emailInviteActions, revokeTeamEmailInvites } from './email-invites.mjs'
 import { randomBytes } from 'node:crypto'
+import { consumeDraft } from './drafts.mjs'
+import { academicActions, changeAcademic } from './academic.mjs'
+import { canManageEvent, creationClub, notifyEventStaff } from './clubs.mjs'
+import { alertActions, changeEventAlert, publishDueAlerts } from './event-alerts.mjs'
 import { deliver } from './sites.mjs'
 import { z } from 'zod'
-import { schema } from '../shared/site.js'
+import { deletableStatuses } from '../shared/site.js'
+import { draftEventForm, eventMode as mode, eventMoment as moment, eventTime as time, publishEventForm } from '../shared/publishing.js'
 import { site, saveConfig, extra, perform, registrationGuard, permitted } from './sites.mjs'
 import {
   Problem,
@@ -17,53 +24,26 @@ import {
   reconcileChoices,
 } from './attendance.mjs'
 export { Problem }
-const mode = z.enum(['In person', 'Live online', 'Asynchronous', 'Hybrid'])
-const moment = z.iso.datetime({ local: true, precision: -1 }).refine((t) => t.length === 16)
-
 const required = (max = 500) => z.string().trim().min(1).max(max)
 const id = z.number().int().positive()
-const day = z.iso.date(),
-  time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const text = z.string().trim().max(500).default('')
-const eventForm = z.object({
-  title: required(60),
-  category: z.enum(['Technical', 'Cultural', 'Sports', 'Workshop']),
-  art: z.enum(['cosmos', 'sonic', 'build', 'court', 'orbit', 'light', 'ink']),
-  day,
-  endDay: day.optional(),
-  deadline: moment.optional(),
-  mode: mode.default('In person'),
-  start: time,
-  end: time,
-  capacity: id.max(5000),
-  minimum: id.max(8),
-  maximum: id.max(8),
-  venue: required(90),
-  description: required(9000),
-  rules: z.string().trim().max(9000).default(''),
-  site: schema.optional(),
-  draft: z.boolean().default(false),
-  revision: id.optional(),
-  contact: z.email().max(140),
-})
 const schemas = {
   ...extra,
-  draft: eventForm.extend({
-    event: id.optional(),
-    draft: z.literal(true),
-    venue: z.string().max(90),
-    description: z.string().max(9000),
-    contact: z.string().max(140),
-  }),
-  create: eventForm,
-  revise: eventForm.extend({ event: id }),
-  publish: z.object({ event: id, status: z.enum(['Live', 'Changes', 'Rejected']), reason: text }),
+  draft: draftEventForm.extend({ event: id.optional() }),
+  create: publishEventForm,
+  discardDraft: z.object({}),
+  bookmark: z.object({ event: id, saved: z.boolean() }),
+  importBookmarks: z.object({ ids: z.array(id).max(5000) }),
+  deleteEvent: z.object({ event: id, revision: id, status: deletableStatuses }),
+  revise: publishEventForm.extend({ event: id, keepSchedule: z.boolean().optional(), keepDeadline: z.boolean().optional(),
+    keepResourcesAtContentRevision: id.optional() }),
   join: z.object({
     event: id,
     mode: z.enum(['solo', 'new', 'open', 'code', 'invite']),
     name: text,
     need: text,
     team: id.optional(),
+    requestId: text,
     code: text,
     public: z.boolean().default(true),
   }),
@@ -87,16 +67,9 @@ const schemas = {
   end: z.object({ event: id, round: id }),
   cancel: z.object({ event: id, reason: required() }),
   advance: z.object({ now: moment }),
-  meeting: z.object({
-    meeting: id,
-    day,
-    start: time,
-    end: time,
-    cancelled: z.boolean(),
-    instructor: required(50),
-  }),
   invite: z.object({ event: id, team: id, student: required(30) }),
-  decline: z.object({ event: id, team: id }),
+  decline: z.object({ event: id, team: id, requestId: required(32) }),
+  cancelInvite: z.object({ event: id, team: id, requestId: required(32) }),
   addRound: z.object({
     event: id,
     label: required(60),
@@ -107,7 +80,7 @@ const schemas = {
     venue: required(80),
   }),
   shortlist: z.object({ event: id, round: id, registrations: z.array(id).min(1), expires: moment }),
-  move: z.object({ event: id, round: id, begins: moment, ends: moment, expires: moment }),
+  move: z.object({ event: id, round: id, revision: id, begins: moment, ends: moment, expires: moment }),
   choose: z.object({ event: id, place: id, accept: z.boolean(), release: z.array(id).default([]) }),
   announce: z.object({
     event: id,
@@ -118,43 +91,64 @@ const schemas = {
   }),
   read: z.object({ id }),
 }
-export function mutate(store, actor, body) {
-  const response = apply(store, actor, body)
-  deliver(store)
-  for (const p of reconcileChoices(store)) {
-    const student = store.one('SELECT * FROM people WHERE id=?', p.student)
-    apply(store, student, { action: 'leave', event: p.event }, true)
-  }
+export function mutate(store, actor, body, effects) {
+  const now = clock(store)
+  const hasExpiredDecisions =
+    ['join', 'duty', 'invite', 'shortlist', 'move'].includes(body?.action) &&
+    store.one(
+      "SELECT 1 FROM places WHERE status IN ('Offered','Resolve') AND expires<=?",
+      now,
+    )
+  const processedBefore = hasExpiredDecisions && processScheduledWork(store, now)
+  const response = academicActions.includes(body?.action)
+    ? changeAcademic(store, actor, body)
+    : alertActions.includes(body?.action)
+      ? changeEventAlert(store, actor, body, now)
+      : emailInviteActions.includes(body?.action)
+        ? changeEmailInvite(store, actor, body, now)
+        : apply(store, actor, body, false, now)
+  const processedAfter = processScheduledWork(store)
+  if (effects) effects.scheduledChanged = processedAfter || !!processedBefore
   reconcile(store)
   return response
 }
-function apply(store, actor, body, expired = false) {
+
+// The caller holds a write transaction for both delivery and schedule reconciliation.
+export function processScheduledWork(store, now = clock(store)) {
+  const before = store.one('SELECT total_changes() n').n
+  deliver(store, now)
+  publishDueAlerts(store, now)
+  clearExpiredInviteLinks(store, now)
+  for (const p of reconcileChoices(store, now)) {
+    const student = store.one('SELECT * FROM people WHERE id=?', p.student)
+    try {
+      apply(store, student, { action: 'leave', event: p.event }, true, now)
+    } catch (err) {
+      if (!(err instanceof Problem) || err.status !== 409) throw err
+      notifyEventStaff(
+        store,
+        p.event,
+        p.label + ' expired for ' + student.name + ' and needs manual review.',
+      )
+    }
+  }
+  return store.one('SELECT total_changes() n').n !== before
+}
+function apply(store, actor, body, expired = false, now = clock(store)) {
   const { all, one, run } = store
   const action = body?.action
   check(Object.hasOwn(schemas, action), 'Unknown action', 400)
   const b = schemas[action].parse(body)
   const who = actor.id
   const role = (expected) => check(actor.role === expected)
-  const now = clock(store)
   let event = b.event
-  const e = event && one('SELECT * FROM events WHERE id=?', event)
+  const e = event && one("SELECT * FROM events WHERE id=? AND status!='Deleted'", event)
   if (event) check(e, 'Event not found.', 404)
   const slot = event && one('SELECT * FROM rounds WHERE event=? AND primaryRound=1', event)
   const round = b.round && one('SELECT * FROM rounds WHERE event=? AND id=?', event, b.round)
   if (b.round) check(round && (!round.closed || action === 'submit'), 'Session unavailable.', 409)
   const owns = () => {
-    if (
-      actor.role === 'Staff' &&
-      ['Live', 'Ended'].includes(e.status) &&
-      ['decide', 'moderate', 'duty', 'addRound', 'shortlist', 'move', 'announce', 'end'].includes(
-        action,
-      )
-    ) {
-      check(site(store, event).cfg.staff[who] === 'Coordinator')
-      return
-    }
-    role('Organizer')
-    check(e.owner === who)
+    check(canManageEvent(store, actor, e))
   }
   const live = () => check(e.status === 'Live', 'This event is not accepting changes.', 409)
   const valid = () =>
@@ -179,7 +173,7 @@ function apply(store, actor, body, expired = false) {
   const locked = (r) =>
     one('SELECT a.id FROM scans a JOIN places p ON p.id=a.place WHERE p.registration=?', r.id)
   const enrolled = () => {
-    role('Student')
+    if (!expired) role('Student')
     const r = myRow()
     check(r, 'Register first.', 409)
     return r
@@ -205,13 +199,74 @@ function apply(store, actor, body, expired = false) {
       action,
     })
   switch (action) {
+    case 'importBookmarks':
+      role('Student')
+      for (const key of new Set(b.ids)) {
+        const target = one('SELECT * FROM events WHERE id=?', key)
+        if (
+          target &&
+          ['Live', 'Archived', 'Ended', 'Cancelled'].includes(target.status) &&
+          permitted(store, target, who, site(store, key).cfg)
+        )
+          run('INSERT OR IGNORE INTO bookmarks VALUES(?,?)', who, key)
+      }
+      return
+    case 'bookmark':
+      role('Student')
+      check(
+        ['Live', 'Archived', 'Ended', 'Cancelled'].includes(e.status) &&
+          permitted(store, e, who, site(store, event).cfg),
+      )
+      run(
+        b.saved
+          ? 'INSERT OR IGNORE INTO bookmarks VALUES(?,?)'
+          : 'DELETE FROM bookmarks WHERE student=? AND event=?',
+        who,
+        event,
+      )
+      return
+    case 'discardDraft':
+      consumeDraft(store, actor, body)
+      return
+    case 'deleteEvent': {
+      owns()
+      consumeDraft(store, actor, body)
+      check(
+        e.status === b.status &&
+          one('SELECT revision FROM sites WHERE event=?', event)?.revision === b.revision,
+        'This event changed. Review the latest version before deleting it.',
+        409,
+      )
+      run('DELETE FROM notices WHERE event=?', event)
+      run('DELETE FROM rounds WHERE event=?', event)
+      run('DELETE FROM sites WHERE event=?', event)
+      // Keep the ID and audit trail so stale editors can never target a replacement event.
+      run(
+        `UPDATE events SET status='Deleted', title=NULL, description=NULL, rules=NULL,
+        venue=NULL, contact=NULL, reason='' WHERE id=?`,
+        event,
+      )
+      log('Deleted unpublished event · ' + e.status)
+      return
+    }
     case 'read':
       run('UPDATE notices SET seen=1 WHERE id=? AND recipient=?', b.id, who)
       return
     case 'draft':
     case 'create':
     case 'revise': {
-      role('Organizer')
+      const creating = action === 'create' || (action === 'draft' && !event)
+      const club = creating ? creationClub(store, actor) : null
+      if (!creating) owns()
+      if (b.keepSchedule && e?.status === 'Live') {
+        for (const key of ['day', 'endDay', 'start', 'end', 'mode', 'venue']) b[key] = e[key]
+        if (b.keepDeadline && e.deadline) b.deadline = e.deadline
+      }
+      if (action === 'create' || !event || e.status !== 'Live')
+        b.savedSettings = consumeDraft(store, actor, {
+          ...body,
+          event: action === 'create' ? undefined : event,
+        })
       b.endDay ||= b.day
       check(b.day + 'T' + b.start < b.endDay + 'T' + b.end, 'End must be after the start.', 400)
       b.deadline ||= b.endDay + 'T' + b.end
@@ -241,15 +296,29 @@ function apply(store, actor, body, expired = false) {
         'contact',
       ]
       const values = fields.map((f) => b[f])
-      if (action === 'create' || (action === 'draft' && !event)) {
+      const status = b.draft ? 'Draft' : 'Live'
+      if (creating) {
         event = run(
-          `INSERT INTO events(owner,club,status,${fields.join(',')}) VALUES(?,?,'Pending',${fields.map(() => '?')})`,
+          `INSERT INTO events(owner,club,clubId,status,${fields.join(',')}) VALUES(?,?,?,?,${fields.map(() => '?')})`,
           who,
-          actor.club,
+          club.name,
+          club.id,
+          status,
           ...values,
         )
+        run("INSERT INTO event_assignments(event,person,role) VALUES(?,?,'Organizer')", event, who)
       } else {
-        owns()
+        if (e.status === 'Live' && b.site && b.keepResourcesAtContentRevision !== undefined) {
+          const current = site(store, event)
+          check(current.contentRevision === b.keepResourcesAtContentRevision, 'This event changed. Reload before editing.', 409)
+          b.site.resources = current.cfg.resources
+          b.revision = current.revision
+        }
+        check(
+          one('SELECT revision FROM sites WHERE event=?', event)?.revision === b.revision,
+          'This event changed. Reload before editing.',
+          409,
+        )
         if (e.status === 'Live') {
           check(b.site && !b.draft, 'Use published event settings.', 400)
           check(
@@ -280,9 +349,10 @@ function apply(store, actor, body, expired = false) {
           broadcast('Event details updated. Review the rules and schedule for ' + b.title + '.')
           return { event }
         }
-        check(['Draft', 'Changes'].includes(e.status), 'This proposal cannot be revised now.', 409)
+        check(e.status === 'Draft', 'This event cannot be revised now.', 409)
         run(
-          `UPDATE events SET status='Pending', reason='',${fields.map((f) => f + '=?')} WHERE id=?`,
+          `UPDATE events SET status=?, reason='',${fields.map((f) => f + '=?')} WHERE id=?`,
+          status,
           ...values,
           event,
         )
@@ -299,28 +369,14 @@ function apply(store, actor, body, expired = false) {
       saveConfig(store, { id: event }, b, false, () => {})
       if (b.site)
         run('UPDATE rounds SET label=? WHERE event=? AND primaryRound=1', b.site.mainLabel, event)
-      if (b.draft) {
-        run("UPDATE events SET status='Draft' WHERE id=?", event)
-        log('Saved event draft')
-        return { event }
-      }
-      log('Submitted for event approval')
-      notify('office', 'New event proposal for review.')
-      return { event }
-    }
-    case 'publish':
-      role('Reviewer')
-      check(e.status === 'Pending', 'Proposal already handled.', 409)
-      check(b.status === 'Live' || b.reason, 'Add a reason.', 400)
-      run('UPDATE events SET status=?,reason=? WHERE id=?', b.status, b.reason, event)
-      if (b.status === 'Live') {
+      if (!b.draft) {
         const cfg = site(store, event).cfg
         if (cfg.visibility !== 'Public')
-          for (const user of cfg.audience) notify(user, 'You have access to ' + e.title + '.')
+          for (const user of cfg.audience) notify(user, 'You have access to ' + b.title + '.')
       }
-      notify(e.owner, 'Event review · ' + b.status + ' ' + b.reason)
-      log('Event review · ' + b.status + ' ' + b.reason)
-      return
+      log(b.draft ? 'Saved event draft' : 'Published event')
+      return { event }
+    }
     case 'join': {
       role('Student')
       live()
@@ -358,14 +414,24 @@ function apply(store, actor, body, expired = false) {
             ? one('SELECT * FROM teams WHERE event=? AND id=? AND public=1', event, b.team)
             : b.mode === 'invite' && b.team
               ? one(
-                  'SELECT t.* FROM invites i JOIN teams t ON t.id=i.team WHERE i.student=? AND t.event=? AND t.id=?',
+                  `SELECT t.* FROM invites i JOIN teams t ON t.id=i.team LEFT JOIN email_invites m ON m.requestId=i.requestId
+                    WHERE i.student=? AND t.event=? AND t.id=? AND i.requestId=?
+                    AND (m.id IS NULL OR (m.revoked IS NULL AND m.expires>?))`,
                   who,
                   event,
                   b.team,
+                  b.requestId,
+                  now,
                 )
               : b.mode === 'code' &&
                 one('SELECT * FROM teams WHERE event=? AND code=?', event, b.code.toUpperCase())
-        check(t, 'Enter a valid invite code or select an open team.', 400)
+        check(
+          t,
+          b.mode === 'invite'
+            ? 'This invitation is no longer pending.'
+            : 'Enter a valid invite code or select an open team.',
+          400,
+        )
         team = t.id
         check(
           one('SELECT count(*) n FROM roster WHERE team=?', team).n < e.maximum,
@@ -388,6 +454,14 @@ function apply(store, actor, body, expired = false) {
         who,
         event,
       )
+      run(`UPDATE email_invites SET revoked=?,pendingToken=NULL,
+        status=CASE WHEN status IN ('Queued','Sending') THEN 'Suppressed' ELSE status END
+        WHERE revoked IS NULL AND email=(SELECT email FROM identities WHERE person=?) AND team IN (SELECT id FROM teams WHERE event=?)`,
+        now, who, event)
+      if (team && one('SELECT count(*) n FROM roster WHERE team=?', team).n >= e.maximum) {
+        revokeTeamEmailInvites(store, team, now)
+        run('DELETE FROM invites WHERE team=?', team)
+      }
       log('Registered', who)
       return
     }
@@ -426,6 +500,7 @@ function apply(store, actor, body, expired = false) {
     case 'duty': {
       owns()
       live()
+      check(b.student !== who, 'Another organizer must assign your event duty.')
       check(
         b.duty !== 'Participant' || (b.start === e.start && b.end === e.end),
         'Participants must keep the full session times.',
@@ -435,6 +510,11 @@ function apply(store, actor, body, expired = false) {
       check(one("SELECT id FROM people WHERE id=? AND role='Student'", b.student))
       const r = one('SELECT * FROM roster WHERE event=? AND student=?', event, b.student)
       if (r) {
+        check(
+          !one("SELECT id FROM places WHERE registration=? AND round=? AND status='Expired'", r.id, slot.id),
+          'An expired registration needs manual review.',
+          409,
+        )
         check(!locked(r), 'Already checked in.', 409)
         check(!r.team || b.duty === 'Participant', 'Team members keep their participant role.', 409)
         run('UPDATE roster SET duty=?,start=?,end=? WHERE id=?', b.duty, b.start, b.end, r.id)
@@ -451,6 +531,11 @@ function apply(store, actor, body, expired = false) {
         )
       }
       check(!slot.closed, 'Session closed.', 409)
+      run(
+        'DELETE FROM invites WHERE student=? AND team IN (SELECT id FROM teams WHERE event=?)',
+        b.student,
+        event,
+      )
       const dutyRow = one('SELECT * FROM roster WHERE event=? AND student=?', event, b.student)
       run('DELETE FROM places WHERE registration=? AND round=?', dutyRow.id, slot.id)
       place(store, dutyRow, { ...slot, begins: e.day + 'T' + b.start, ends: e.day + 'T' + b.end })
@@ -462,46 +547,50 @@ function apply(store, actor, body, expired = false) {
       return
     }
     case 'invite': {
-      live()
+      clearExpiredInviteLinks(store, now)
+      const { people, teamName } = candidates(store, actor, b.team, { event, student: b.student })
       check(
-        permitted(store, e, b.student, site(store, event).cfg),
-        'This person cannot access the event.',
+        people.length,
+        'Choose an eligible registered student without a pending invitation.',
         409,
       )
-      registrationOpen()
-      const r = enrolled()
-      check(r.team === b.team && one('SELECT id FROM teams WHERE id=? AND captain=?', b.team, who))
-      check(
-        b.student !== who && one("SELECT id FROM people WHERE id=? AND role='Student'", b.student),
-        'Choose a student.',
-        400,
+      run(
+        'INSERT INTO invites(team,student,requestId) VALUES(?,?,?)',
+        b.team,
+        b.student,
+        randomBytes(16).toString('hex'),
       )
-      check(
-        !one('SELECT id FROM roster WHERE event=? AND student=?', event, b.student),
-        'Already on this roster.',
-        409,
-      )
-      check(
-        !one('SELECT * FROM invites WHERE team=? AND student=?', b.team, b.student),
-        'Invitation already pending.',
-        409,
-      )
-      run('INSERT INTO invites VALUES(?,?)', b.team, b.student)
       notify(
         b.student,
-        actor.name + ' invited you to join a team. Review your schedule before accepting.',
+        actor.name + ' invited you to join ' + teamName + '. Review it in Settings → Requests.',
       )
       return
     }
     case 'decline':
+    case 'cancelInvite': {
       role('Student')
-      run(
-        'DELETE FROM invites WHERE student=? AND team=? AND team IN (SELECT id FROM teams WHERE event=?)',
-        who,
+      const pending = one(
+        'SELECT i.student,t.captain,t.name FROM invites i JOIN teams t ON t.id=i.team WHERE i.requestId=? AND i.team=? AND t.event=?',
+        b.requestId,
         b.team,
         event,
       )
+      const cancel = action === 'cancelInvite'
+      check(
+        pending && (cancel ? pending.captain : pending.student) === who,
+        'This invitation is unavailable.',
+        409,
+      )
+      run('DELETE FROM invites WHERE requestId=?', b.requestId)
+      notify(
+        cancel ? pending.student : pending.captain,
+        actor.name +
+          (cancel ? ' withdrew the invitation to ' : ' declined the invitation to ') +
+          pending.name +
+          '.',
+      )
       return
+    }
     case 'scan': {
       live()
       const result = checkIn(store, actor, e, b)
@@ -544,28 +633,11 @@ function apply(store, actor, body, expired = false) {
       broadcast('Event cancelled · ' + b.reason)
       return
     case 'advance':
-      role('Reviewer')
+      role('Administrator')
+      check(store.simulated)
       check(b.now > now, 'The shared demo clock can only move forward.', 409)
       run('UPDATE config SET clock=?', b.now)
       log('Demo clock advanced to ' + b.now)
-      return
-    case 'meeting':
-      role('Reviewer')
-      valid()
-      check(
-        one("SELECT id FROM people WHERE role='Instructor' AND id=?", b.instructor) &&
-          one('SELECT id FROM meetings WHERE id=?', b.meeting),
-      )
-      run(
-        'UPDATE meetings SET day=?,start=?,end=?,cancelled=?,instructor=? WHERE id=?',
-        b.day,
-        b.start,
-        b.end,
-        Number(b.cancelled),
-        b.instructor,
-        b.meeting,
-      )
-      log('Updated meeting ' + b.meeting + ' · ' + JSON.stringify(b))
       return
     case 'addRound':
       owns()
@@ -596,6 +668,7 @@ function apply(store, actor, body, expired = false) {
     case 'shortlist': {
       owns()
       live()
+      check(myRow()?.duty !== 'Participant', 'Another organizer must shortlist this round when you are competing.')
       check(
         !round.primaryRound && !round.published && b.expires > now && b.expires <= round.begins,
         'Check the selection and response deadline.',
@@ -624,6 +697,7 @@ function apply(store, actor, body, expired = false) {
     case 'move': {
       owns()
       live()
+      check(round.revision === b.revision, 'This session changed. Review the latest schedule before rescheduling.', 409)
       if (round.primaryRound) {
         check(
           !one('SELECT id FROM rounds WHERE event=? AND primaryRound=0 AND published=1', event),
@@ -673,10 +747,16 @@ function apply(store, actor, body, expired = false) {
           event,
         )
       }
-      run('UPDATE places SET begins=?,ends=? WHERE round=?', b.begins, b.ends, round.id)
-      for (const p of all(
-        rowsSQL + " WHERE p.round=? AND p.status IN ('Confirmed','Resolve')",
+      run(
+        "UPDATE places SET begins=?,ends=? WHERE round=? AND status NOT IN ('Expired','Declined','Cancelled')",
+        b.begins,
+        b.ends,
         round.id,
+      )
+      for (const p of all(
+        rowsSQL + " WHERE p.round=? AND (p.status='Confirmed' OR (p.status='Resolve' AND p.expires>?))",
+        round.id,
+        now,
       )) {
         if (conflicts(store, p.student, p).length)
           run("UPDATE places SET status='Resolve',expires=? WHERE id=?", b.expires, p.id)
@@ -721,7 +801,7 @@ function apply(store, actor, body, expired = false) {
         p.id,
       )
       log('Round choice ' + b.place + ' · ' + b.accept, who)
-      notify(e.owner, actor.name + ' ' + (b.accept ? 'accepted ' : 'declined ') + p.label)
+      notifyEventStaff(store, event, actor.name + ' ' + (b.accept ? 'accepted ' : 'declined ') + p.label)
       return
     }
     case 'announce':
@@ -734,7 +814,7 @@ function apply(store, actor, body, expired = false) {
         409,
       )
       run(
-        'INSERT INTO outbox(event,author,message,due,audience) VALUES(?,?,?,?,?)',
+        'INSERT INTO outbox(event,author,message,due,audience,announcementKey) VALUES(?,?,?,?,?,lower(hex(randomblob(16))))',
         event,
         who,
         (b.title ? b.title + ' · ' : '') + b.message,

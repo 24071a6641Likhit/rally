@@ -1,20 +1,39 @@
 import { z } from 'zod'
 import { createHmac } from 'node:crypto'
-import { schema, initial, short, long, pdf, url } from '../shared/site.js'
+import { schema, initial, short, long, eventCopy, pdf, submissionFile, url } from '../shared/site.js'
+import { publicationContentIssues } from '../shared/publishing.js'
 import { check, clock, eligible } from './attendance.mjs'
+import { canManageEvent, creationClub, eventStaff, notifyEventStaff } from './clubs.mjs'
+
 export function install(db) {
   db.db.exec(`
  CREATE TABLE IF NOT EXISTS sites(event INTEGER PRIMARY KEY REFERENCES events,slug TEXT NOT NULL UNIQUE,config TEXT NOT NULL,revision INTEGER DEFAULT 1,released TEXT);
  CREATE TABLE IF NOT EXISTS applications(event INTEGER REFERENCES events,student TEXT REFERENCES people,answers TEXT,state TEXT,PRIMARY KEY(event,student));
  CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,event INTEGER REFERENCES events,round INTEGER REFERENCES rounds,entrant TEXT,student TEXT REFERENCES people,content TEXT,created TEXT,approved INTEGER DEFAULT 0,UNIQUE(event,round,entrant));
- CREATE TABLE IF NOT EXISTS grades(project INTEGER REFERENCES projects,judge TEXT REFERENCES people,score REAL,marks TEXT,feedback TEXT,PRIMARY KEY(project,judge));
  CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY,event INTEGER REFERENCES events,author TEXT REFERENCES people,kind TEXT,message TEXT,created TEXT,parent INTEGER);
  CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY,event INTEGER REFERENCES events,author TEXT REFERENCES people,message TEXT,due TEXT,audience TEXT);
- INSERT OR IGNORE INTO people VALUES('judge','Aditi Sen','Judge',NULL),('judge2','Rohan Paul','Judge',NULL);
- INSERT OR IGNORE INTO people VALUES('alex','Alex Jain','Staff',NULL),('mina','Mina Shah','Staff',NULL),('teja','Teja Roy','Staff',NULL);
  `)
   db.write(() => {
-    for (const e of db.all('SELECT * FROM events WHERE id NOT IN (SELECT event FROM sites)')) {
+    if (!db.all('PRAGMA table_info(outbox)').some((column) => column.name === 'announcementKey'))
+      db.db.exec('ALTER TABLE outbox ADD COLUMN announcementKey TEXT')
+    if (!db.all('PRAGMA table_info(notices)').some((column) => column.name === 'announcementKey'))
+      db.db.exec('ALTER TABLE notices ADD COLUMN announcementKey TEXT')
+    db.db.exec(`
+      UPDATE outbox SET announcementKey=lower(hex(randomblob(16))) WHERE announcementKey IS NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS announcement_recipient ON notices(announcementKey,recipient);
+      CREATE INDEX IF NOT EXISTS outbox_due ON outbox(due);
+    `)
+  })
+  if (!db.all('PRAGMA table_info(sites)').some((col) => col.name === 'galleryReleased'))
+    db.db.exec('ALTER TABLE sites ADD COLUMN galleryReleased TEXT')
+  if (!db.all('PRAGMA table_info(sites)').some((col) => col.name === 'contentRevision'))
+    db.db.exec('ALTER TABLE sites ADD COLUMN contentRevision INTEGER NOT NULL DEFAULT 1')
+  if (!db.all('PRAGMA table_info(projects)').some((col) => col.name === 'revision'))
+    db.db.exec('ALTER TABLE projects ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+  db.write(() => {
+    for (const e of db.all(
+      "SELECT * FROM events WHERE status!='Deleted' AND id NOT IN (SELECT event FROM sites)",
+    )) {
       const cfg = initial(e.title, e.id <= 7 ? e.art : '')
       const main = db.one('SELECT * FROM rounds WHERE event=? AND primaryRound=1', e.id)
       if (main) cfg.mainLabel = main.label
@@ -41,127 +60,46 @@ export function permitted(db, e, who, cfg) {
     !!db.one('SELECT id FROM roster WHERE event=? AND student=?', e.id, who)
   )
 }
+function slugAvailable(db, slug, event = 0) {
+  return !db.one('SELECT event FROM sites WHERE slug=? AND event!=?', slug, event)
+}
+
+export function previewPublishingSlug(db, actor, body) {
+  const { slug, event } = schema.pick({ slug: true })
+    .extend({ event: z.number().int().positive().optional() }).parse(body)
+  if (event) check(canManageEvent(db, actor, db.one("SELECT * FROM events WHERE id=? AND status IN ('Draft','Live')", event)))
+  else creationClub(db, actor)
+  return { available: slugAvailable(db, slug, event) }
+}
+
 export function saveConfig(db, e, b, live, notify) {
   const prior = site(db, e.id)
   const cfg = b.site || initial(e.title)
-  if (!b.site && db.one('SELECT event FROM sites WHERE slug=? AND event!=?', cfg.slug, e.id))
+  if (!b.site && !slugAvailable(db, cfg.slug, e.id))
     cfg.slug += '-' + e.id
   check(
-    !db.one('SELECT event FROM sites WHERE slug=? AND event!=?', cfg.slug, e.id),
+    slugAvailable(db, cfg.slug, e.id),
     'That URL is taken. Choose another slug.',
     409,
   )
   if (prior && b.site)
     check(prior.revision === b.revision, 'This event changed. Reload before editing.', 409)
   const bytes = JSON.stringify(cfg)
-  check(
-    bytes.length <= 8500000,
-    'Use smaller uploads. Combined event media must be under 6 MB.',
-    400,
-  )
   if (!b.draft && b.site) {
-    check(
-      cfg.certificates !== 'Submitted project' || cfg.submissions,
-      'Enable submissions to issue project certificates.',
-      400,
-    )
-    check(
-      !cfg.leaderboard || cfg.judges.length,
-      'Assign a judge before enabling the leaderboard.',
-      400,
-    )
-    check(!cfg.gallery || cfg.submissions, 'Enable submissions before enabling the gallery.', 400)
-    check(
-      cfg.tagline &&
-        cfg.type &&
-        cfg.eligibility &&
-        cfg.mainLabel &&
-        b.rules &&
-        b.description &&
-        b.contact,
-      'Add a tagline, type, description, eligibility, rules, main round name and contact.',
-      400,
-    )
-    check(!cfg.banner || cfg.alt, 'Add alternative text for the banner.', 400)
-    check(!cfg.aboutImage || cfg.aboutAlt, 'Add alternative text for the overview image.', 400)
-    for (const id of Object.keys(cfg.staff))
-      check(
-        db.one("SELECT id FROM people WHERE id=? AND role='Staff'", id),
-        'Invalid staff member.',
-        400,
-      )
+    const [issue] = publicationContentIssues(b, cfg, { live })
+    check(!issue, issue?.message, 400)
     for (const id of cfg.audience)
       check(
         db.one("SELECT id FROM people WHERE id=? AND role='Student'", id),
         'Invalid invitation recipient.',
         400,
       )
-    check(!cfg.opens || cfg.opens < b.deadline, 'Registration must open before it closes.', 400)
-    check(
-      !cfg.submissions || (cfg.submitBy && (!cfg.submitFrom || cfg.submitFrom < cfg.submitBy)),
-      'Check submission opening and deadline.',
-      400,
-    )
-    check(
-      !cfg.judges.length || (cfg.submissions && cfg.criteria.length),
-      'Enable submissions and add scoring criteria for judges.',
-      400,
-    )
-    check(
-      !cfg.criteria.length || cfg.criteria.reduce((s, c) => s + c.weight, 0) === 100,
-      'Scoring weights must add up to 100%.',
-      400,
-    )
-    for (const key of [
-      'themes',
-      'awards',
-      'experts',
-      'sponsors',
-      'faqs',
-      'resources',
-      'questions',
-      'criteria',
-      'stages',
-    ])
-      check(
-        cfg[key].every((x) => x.name),
-        'Complete the names in ' + key + '.',
-        400,
-      )
-    check(
-      cfg.resources.every((x) => x.link || x.file) && cfg.faqs.every((x) => x.detail),
-      'Each resource needs a link or file and each FAQ needs an answer.',
-      400,
-    )
-    check(
-      cfg.questions.every(
-        (x) => x.kind !== 'Choice' || x.options.split(',').filter((a) => a.trim()).length >= 2,
-      ),
-      'Add at least two comma-separated options.',
-      400,
-    )
-    check(
-      cfg.visibility === 'Public' || cfg.audience.length,
-      'Select the students who can access this event.',
-      400,
-    )
-    for (const j of cfg.judges)
-      check(db.one("SELECT id FROM people WHERE id=? AND role='Judge'", j))
-    if (!live)
-      for (const s of cfg.stages)
-        check(
-          s.begins >= b.endDay + 'T' + b.end && s.ends > s.begins && s.venue,
-          'Each later round needs a venue and times after the main round.',
-          400,
-        )
   }
   if (live) {
-    check(!prior.released, 'Published results lock the microsite.', 409)
+    check(!prior.released && !prior.galleryReleased, 'Publication locks the microsite.', 409)
     check(prior.slug === cfg.slug, 'Published links are permanent.', 409)
     if (db.one('SELECT id FROM projects WHERE event=?', e.id)) {
       for (const k of [
-        'criteria',
-        'judges',
         'requireVideo',
         'requireFile',
         'requireRepo',
@@ -169,7 +107,7 @@ export function saveConfig(db, e, b, live, notify) {
       ])
         check(
           JSON.stringify(cfg[k]) === JSON.stringify(prior.cfg[k]),
-          'Submission and scoring requirements are locked after the first submission.',
+          'Submission requirements are locked after the first submission.',
           409,
         )
     }
@@ -185,7 +123,7 @@ export function saveConfig(db, e, b, live, notify) {
     for (const id of cfg.audience)
       if (!prior?.cfg.audience.includes(id)) notify(id, 'You have access to ' + b.title + '.')
   db.run(
-    'INSERT INTO sites(event,slug,config) VALUES(?,?,?) ON CONFLICT(event) DO UPDATE SET slug=excluded.slug,config=excluded.config,revision=revision+1',
+    'INSERT INTO sites(event,slug,config) VALUES(?,?,?) ON CONFLICT(event) DO UPDATE SET slug=excluded.slug,config=excluded.config,revision=revision+1,contentRevision=contentRevision+1',
     e.id,
     cfg.slug,
     bytes,
@@ -193,13 +131,14 @@ export function saveConfig(db, e, b, live, notify) {
   if (!live)
     for (const s of cfg.stages)
       db.run(
-        'INSERT INTO rounds(event,label,venue,begins,ends,mode,primaryRound) VALUES(?,?,?,?,?,?,0)',
+        'INSERT INTO rounds(event,label,venue,begins,ends,mode,primaryRound,instructions) VALUES(?,?,?,?,?,?,0,?)',
         e.id,
         s.name,
         s.venue,
         s.begins,
         s.ends,
         s.mode,
+        s.detail,
       )
 }
 export function registrationGuard(db, e, who, joining = true) {
@@ -216,38 +155,38 @@ export function registrationGuard(db, e, who, joining = true) {
 }
 const id = z.number().int().positive()
 export const extra = {
+  saveResource: z.object({
+    event: id, revision: id, index: z.number().int().nonnegative().optional(),
+    resource: schema.shape.resources.unwrap().element.nullable(),
+  }),
   editContent: z.object({
     event: id,
-    description: long.min(1),
+    description: eventCopy.min(1),
     tagline: short.min(1),
     revision: id,
   }),
   apply: z.object({ event: id, answers: z.array(z.string()).max(30) }),
   decide: z.object({ event: id, student: short, approve: z.boolean() }),
   submit: z.object({
+    revision: z.number().int().nonnegative().default(0),
     event: id,
     round: id,
     title: short.min(1),
     summary: long.min(1),
     repo: url,
     video: url,
-    file: pdf,
+    file: submissionFile,
+    fileName: short.default(''),
   }),
-  grade: z.object({
-    event: id,
-    project: id,
-    marks: z.array(z.number().min(0).max(100)),
-    feedback: long,
-  }),
-  curate: z.object({ event: id, project: id, approve: z.boolean() }),
-  release: z.object({ event: id }),
+  curate: z.object({ event: id, project: id, revision: id.default(1), approve: z.boolean() }),
+  publishGallery: z.object({ event: id }),
   post: z.object({ event: id, message: long.min(1), parent: id.optional() }),
   moderate: z.object({ event: id, post: id }),
   archive: z.object({ event: id }),
 }
 const entrant = (r) => (r.team ? 'team-' + r.team : 'person-' + r.id)
-export function deliver(db) {
-  for (const a of db.all('SELECT * FROM outbox WHERE due<=? ORDER BY due,id', clock(db))) {
+export function deliver(db, now = clock(db)) {
+  for (const a of db.all('SELECT * FROM outbox WHERE due<=? ORDER BY due,id', now)) {
     const event = db.one('SELECT status FROM events WHERE id=?', a.event)
     if (['Live', 'Ended'].includes(event.status)) {
       if (a.audience === 'Public')
@@ -262,12 +201,20 @@ export function deliver(db) {
         if (a.audience === 'Staff' && r.duty === 'Participant') continue
         if (a.audience === 'Participants' && r.duty !== 'Participant') continue
         db.run(
-          'INSERT INTO notices(recipient,event,message) VALUES(?,?,?)',
+          `INSERT INTO notices(recipient,event,message,announcementKey) VALUES(?,?,?,?)
+           ON CONFLICT(announcementKey,recipient) DO NOTHING`,
           r.student,
           a.event,
           a.message,
+          a.announcementKey,
         )
       }
+      if (a.audience === 'Staff')
+        for (const person of eventStaff(db, a.event, true))
+          db.run(`
+            INSERT INTO notices(recipient,event,message,announcementKey,staffEvent,staffGate) VALUES(?,?,?,?,?,1)
+            ON CONFLICT(announcementKey,recipient) DO NOTHING
+          `, person, a.event, a.message, a.announcementKey, a.event)
     }
     db.run('DELETE FROM outbox WHERE id=?', a.id)
   }
@@ -304,18 +251,44 @@ export function perform(db, actor, e, b, ctx) {
   const project =
     b.project && one('SELECT * FROM projects WHERE id=? AND event=?', b.project, event)
   if (b.project) check(project, 'Unknown submission.', 404)
+  const reviewAnotherEntry = () => {
+    const registration = myRow()
+    check(project.student !== who && (!registration || project.entrant !== entrant(registration)),
+      'Another reviewer must decide on your own entry or team entry.')
+  }
+  if (project && ctx.action === 'curate')
+    check(
+      project.revision === b.revision,
+      'The submission changed. Review the latest version.',
+      409,
+    )
   switch (ctx.action) {
+    case 'saveResource': {
+      owns()
+      check(['Live', 'Ended'].includes(e.status), 'This event is unavailable for resource edits.', 409)
+      check(rec.revision === b.revision, 'Resources changed. Review the latest version.', 409)
+      const resources = [...cfg.resources]
+      check(b.index === undefined ? b.resource : resources[b.index], 'This resource is unavailable.', 404)
+      if (b.resource) {
+        check(b.resource.name && (b.resource.link || b.resource.file), 'Enter a name and add a link or PDF.', 400)
+        if (b.index === undefined) resources.push(b.resource)
+        else resources[b.index] = b.resource
+      } else resources.splice(b.index, 1)
+      const next = schema.parse({ ...cfg, resources })
+      run('UPDATE sites SET config=?,revision=revision+1 WHERE event=?', JSON.stringify(next), event)
+      log('Updated event resources')
+      return { message: 'Resources updated.' }
+    }
     case 'editContent':
+      owns()
       live()
-      check(actor.role === 'Staff' && cfg.staff[who] === 'Editor')
       check(rec.revision === b.revision, 'Content changed. Reload to see the latest version.', 409)
       run('UPDATE events SET description=? WHERE id=?', b.description, event)
       run(
-        'UPDATE sites SET config=?,revision=revision+1 WHERE event=?',
+        'UPDATE sites SET config=?,revision=revision+1,contentRevision=contentRevision+1 WHERE event=?',
         JSON.stringify({ ...cfg, tagline: b.tagline }),
         event,
       )
-      notify(e.owner, 'Overview updated by ' + actor.name)
       break
     case 'apply': {
       role('Student')
@@ -354,12 +327,13 @@ export function perform(db, actor, e, b, ctx) {
         JSON.stringify(b.answers),
         cfg.review ? 'Pending' : 'Approved',
       )
-      if (cfg.review) notify(e.owner, 'New application for ' + e.title)
+      if (cfg.review) notifyEventStaff(db, event, 'New application for ' + e.title)
       break
     }
     case 'decide':
       owns()
       live()
+      check(b.student !== who, 'Another organizer must decide on your application.')
       check(
         one(
           "SELECT student FROM applications WHERE event=? AND student=? AND state='Pending'",
@@ -389,6 +363,7 @@ export function perform(db, actor, e, b, ctx) {
         ['Live', 'Ended'].includes(e.status) &&
           cfg.submissions &&
           !rec.released &&
+          !rec.galleryReleased &&
           r &&
           r.duty === 'Participant' &&
           eligible(db, r) &&
@@ -409,18 +384,19 @@ export function perform(db, actor, e, b, ctx) {
         400,
       )
       const key = entrant(r)
+      const prior = one(
+        'SELECT revision FROM projects WHERE event=? AND round=? AND entrant=?',
+        event,
+        b.round,
+        key,
+      )
       check(
-        !one(
-          'SELECT g.project FROM grades g JOIN projects p ON g.project=p.id WHERE p.event=? AND p.round=? AND p.entrant=?',
-          event,
-          b.round,
-          key,
-        ),
-        'This entry is being evaluated.',
+        (prior?.revision ?? 0) === b.revision,
+        'A newer submission exists. Compare the latest version before updating.',
         409,
       )
       run(
-        'INSERT INTO projects(event,round,entrant,student,content,created) VALUES(?,?,?,?,?,?) ON CONFLICT(event,round,entrant) DO UPDATE SET content=excluded.content,student=excluded.student,created=excluded.created,approved=0',
+        'INSERT INTO projects(event,round,entrant,student,content,created) VALUES(?,?,?,?,?,?) ON CONFLICT(event,round,entrant) DO UPDATE SET content=excluded.content,student=excluded.student,created=excluded.created,approved=0,revision=revision+1',
         event,
         b.round,
         key,
@@ -428,60 +404,41 @@ export function perform(db, actor, e, b, ctx) {
         JSON.stringify(b),
         now,
       )
-      notify(e.owner, 'Project submitted for ' + e.title)
+      notifyEventStaff(db, event, 'Project submitted for ' + e.title)
       break
-    }
-    case 'grade': {
-      role('Judge')
-      check(cfg.judges.includes(who) && !rec.released && ['Live', 'Ended'].includes(e.status))
-      check(b.marks.length === cfg.criteria.length && b.marks.length, 'Score every criterion.', 400)
-      const score = b.marks.reduce((s, m, i) => s + (m * cfg.criteria[i].weight) / 100, 0)
-      run(
-        'INSERT OR REPLACE INTO grades VALUES(?,?,?,?,?)',
-        b.project,
-        who,
-        score,
-        JSON.stringify(b.marks),
-        b.feedback,
-      )
-      log('Evaluation for ' + b.project + ' ' + JSON.stringify(b.marks))
-      return
     }
     case 'curate':
       owns()
-      check(['Live', 'Ended'].includes(e.status) && !rec.released && cfg.gallery)
+      reviewAnotherEntry()
+      check(
+        ['Live', 'Ended'].includes(e.status) &&
+          !rec.released &&
+          !rec.galleryReleased &&
+          cfg.gallery,
+      )
       run('UPDATE projects SET approved=? WHERE id=?', Number(b.approve), b.project)
       break
-    case 'release':
+    case 'publishGallery':
       owns()
+      check(!rec.released && !rec.galleryReleased && cfg.gallery && cfg.submissions)
       check(
-        !rec.released &&
-          ['Live', 'Ended'].includes(e.status) &&
-          cfg.submissions &&
-          now >= cfg.submitBy,
+        ['Live', 'Ended'].includes(e.status) && now >= cfg.submitBy,
         'Wait until the submission deadline.',
         409,
       )
       check(
-        one('SELECT id FROM projects WHERE event=?', event) &&
-          !one(
-            'SELECT id FROM projects WHERE event=? AND (SELECT count(*) FROM grades WHERE project=projects.id)<?',
-            event,
-            cfg.judges.length,
-          ),
-        'Wait for all assigned reviews.',
+        one('SELECT id FROM projects WHERE event=? AND approved=1', event),
+        'Approve a summary before publishing.',
         409,
       )
-      check(cfg.judges.length || cfg.gallery, 'Assign judges or enable a gallery.', 400)
-      run('UPDATE sites SET released=? WHERE event=?', now, event)
-      broadcast('Results released for ' + e.title)
+      run('UPDATE sites SET galleryReleased=? WHERE event=?', now, event)
+      broadcast('Project gallery published for ' + e.title)
       break
     case 'post':
       live()
       check(
         cfg.discussion &&
-          (actor.id === e.owner ||
-            (actor.role === 'Staff' && ['Mentor', 'Coordinator'].includes(cfg.staff[who])) ||
+          (canManageEvent(db, actor, e) ||
             (actor.role === 'Student' && permitted(db, e, who, cfg))),
       )
       if (b.parent)
@@ -521,7 +478,7 @@ export function perform(db, actor, e, b, ctx) {
       )
       check(
         ['Live', 'Ended'].includes(e.status) &&
-          (!cfg.submissions || rec.released || now >= cfg.submitBy),
+          (!cfg.submissions || rec.galleryReleased || rec.released || now >= cfg.submitBy),
         'Finish the event before archiving.',
         409,
       )
@@ -531,20 +488,18 @@ export function perform(db, actor, e, b, ctx) {
   log(ctx.action + ' · ' + (b.project || b.student || b.post || ''))
 }
 export function extraView(db, actor, e, rec) {
-  const owner = actor.id === e.owner,
-    judge = actor.role === 'Judge',
+  const owner = actor.role === 'Organizer' && canManageEvent(db, actor, e),
     cfg = rec.cfg
-  const self = db.one('SELECT * FROM roster WHERE event=? AND student=?', e.id, actor.id)
-  const assignment = actor.role === 'Staff' ? cfg.staff[actor.id] : undefined
-  const applications =
-    owner || assignment === 'Coordinator'
-      ? db
-          .all(
-            'SELECT a.*,p.name FROM applications a JOIN people p ON p.id=a.student WHERE event=?',
-            e.id,
-          )
-          .map((x) => ({ ...x, answers: JSON.parse(x.answers) }))
-      : []
+  const self = actor.role === 'Student' &&
+    db.one('SELECT * FROM roster WHERE event=? AND student=?', e.id, actor.id)
+  const applications = owner
+    ? db
+        .all(
+          'SELECT a.*,p.name FROM applications a JOIN people p ON p.id=a.student WHERE event=?',
+          e.id,
+        )
+        .map((x) => ({ ...x, answers: JSON.parse(x.answers) }))
+    : []
   const posts = db
     .all(
       'SELECT x.id,x.kind,x.parent,x.message,x.created,p.name FROM posts x JOIN people p ON x.author=p.id WHERE event=? ORDER BY x.id DESC',
@@ -552,34 +507,31 @@ export function extraView(db, actor, e, rec) {
     )
     .filter((p) => owner || (p.kind === 'Discussion' ? cfg.discussion : cfg.updates))
   const projects = [],
-    results = [],
     gallery = []
   for (const row of db.all(
-    'SELECT p.*,round(avg(g.score),2) score,count(g.judge) reviews FROM projects p LEFT JOIN grades g ON p.id=g.project WHERE p.event=? GROUP BY p.id ORDER BY score DESC,p.id',
+    `SELECT p.*, s.name submitterName,
+      (SELECT t.name FROM teams t WHERE p.entrant='team-'||t.id) teamName
+     FROM projects p JOIN people s ON s.id=p.student WHERE p.event=? ORDER BY p.id`,
     e.id,
   )) {
     const body = JSON.parse(row.content)
-    if (owner || judge || (self && row.entrant === entrant(self))) {
-      const marks = judge
-        ? db.one('SELECT marks,feedback FROM grades WHERE project=? AND judge=?', row.id, actor.id)
-        : null
+    if (owner || (self && row.entrant === entrant(self))) {
       projects.push({
         ...body,
+        revision: row.revision,
         id: row.id,
         created: row.created,
-        locked: !!row.reviews,
-        marks: marks && JSON.parse(marks.marks),
-        feedback: marks?.feedback,
-        ...(owner
-          ? { approved: row.approved, score: row.score, reviews: row.reviews, student: row.student }
-          : {}),
+        locked: !!(rec.released || rec.galleryReleased),
+        ...(owner && {
+          approved: row.approved,
+          student: row.student,
+          submitterName: row.submitterName,
+          teamName: row.teamName || '',
+        }),
       })
     }
-    if (rec.released) {
-      if (row.score != null) results.push({ title: body.title, score: row.score, round: row.round })
-      if (cfg.gallery && row.approved)
-        gallery.push({ title: body.title, summary: body.summary, round: row.round })
-    }
+    if ((rec.released || rec.galleryReleased) && cfg.gallery && row.approved)
+      gallery.push({ title: body.title, summary: body.summary, round: row.round })
   }
   const directory = cfg.participants
     ? db.all(
@@ -588,15 +540,18 @@ export function extraView(db, actor, e, rec) {
       )
     : []
   return {
-    site:
-      owner || actor.role === 'Reviewer' ? cfg : { ...cfg, audience: [], judges: [], staff: {} },
-    assignment,
+    site: {
+      ...cfg,
+      ...(!owner && { audience: [] }),
+    },
     certificate: certificate(db, e, self, cfg),
     scheduled: owner
       ? db.all('SELECT due,audience,message FROM outbox WHERE event=? ORDER BY due', e.id)
       : [],
     revision: rec.revision,
+    contentRevision: rec.contentRevision,
     released: rec.released,
+    galleryReleased: rec.galleryReleased,
     applications,
     application: db.one(
       'SELECT state FROM applications WHERE event=? AND student=?',
@@ -605,13 +560,15 @@ export function extraView(db, actor, e, rec) {
     )?.state,
     posts,
     projects,
-    results,
     gallery,
     directory,
     participants: db.one("SELECT count(*) n FROM roster WHERE event=? AND duty='Participant'", e.id)
       .n,
     audit: owner
-      ? db.all('SELECT detail,created FROM history WHERE event=? ORDER BY id DESC LIMIT 35', e.id)
+      ? db.all(
+          'SELECT detail,created FROM history WHERE event=? ORDER BY id DESC LIMIT 35',
+          e.id,
+        )
       : [],
   }
 }

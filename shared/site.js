@@ -1,4 +1,5 @@
 import { z } from 'zod'
+export const deletableStatuses = z.literal('Draft')
 export const slugify = (title) =>
   title
     .toLowerCase()
@@ -7,18 +8,29 @@ export const slugify = (title) =>
     .replace(/^-|-$/g, '')
 export const short = z.string().trim().max(180)
 export const long = z.string().trim().max(9000)
+export const eventCopy = z.string().trim()
 export const url = z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(1600)])
 const stamp = z.union([z.literal(''), z.iso.datetime({ local: true, precision: -1 }).length(16)])
+export const fileReference = /^rally-file:([a-f0-9]{64}\.(?:png|jpg|webp|pdf|pptx?))$/
 export const image = z
   .string()
   .max(2800000)
   .regex(
     /^(?:data:image\/(?:png;base64,iVBORw0KGgo|jpeg;base64,\/9j\/|webp;base64,UklGR)[a-zA-Z0-9+/]+=*)?$/,
   )
+  .or(z.string().regex(/^rally-file:[a-f0-9]{64}\.(?:png|jpg|webp)$/))
 export const pdf = z
   .string()
   .max(2800000)
   .regex(/^(?:data:application\/pdf;base64,JVBERi[a-zA-Z0-9+/]+=*)?$/)
+  .or(z.string().regex(/^rally-file:[a-f0-9]{64}\.pdf$/))
+export const submissionFile = z
+  .string()
+  .max(2800000)
+  .regex(
+    /^(?:data:application\/pdf;base64,JVBERi[a-zA-Z0-9+/]+=*|data:application\/vnd\.ms-powerpoint;base64,0M8R4KGxGuE[a-zA-Z0-9+/]+=*|data:application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation;base64,UEsDB[a-zA-Z0-9+/]+=*)?$/,
+  )
+  .or(z.string().regex(/^rally-file:[a-f0-9]{64}\.(?:pdf|pptx?)$/))
 /** @template {z.ZodRawShape} T
  * @param {T} shape */
 const entries = (shape) => z.array(z.object(shape)).max(30).default([])
@@ -41,14 +53,12 @@ export const schema = z.object({
   opens: stamp.default(''),
   visibility: z.enum(['Public', 'Private', 'Invite only']).default('Public'),
   audience: z.array(short).max(250).default([]),
-  staff: z.record(short, z.enum(['Editor', 'Coordinator', 'Mentor'])).default({}),
   review: z.boolean().default(false),
   participants: z.boolean().default(false),
   updates: z.boolean().default(true),
   discussion: z.boolean().default(false),
   certificates: z.enum(['Off', 'Verified arrival', 'Submitted project']).default('Off'),
   gallery: z.boolean().default(false),
-  leaderboard: z.boolean().default(false),
   contactName: short.default(''),
   phone: short.default(''),
   community: url.default(''),
@@ -59,11 +69,10 @@ export const schema = z.object({
     currency: z.enum(['INR', 'USD', 'EUR', 'GBP']),
     detail: long,
   }),
-  criteria: entries({ name: short, detail: long, weight: z.number().min(1).max(100) }),
   experts: entries({ name: short, detail: short, link: url, image }),
   sponsors: entries({ name: short, detail: short, link: url, image }),
-  resourceGuide: long.default(''),
-  resources: entries({ name: short, link: url, file: pdf }),
+  resourceGuide: eventCopy.default(''),
+  resources: entries({ name: short, link: url, file: pdf, pinned: z.boolean().optional() }),
   faqs: entries({ name: short, detail: long }),
   questions: entries({
     name: short,
@@ -88,7 +97,6 @@ export const schema = z.object({
   requireRepo: z.boolean().default(false),
   requireVideo: z.boolean().default(false),
   requireFile: z.boolean().default(false),
-  judges: z.array(short).max(12).default([]),
 })
 export function initial(title, art = '') {
   const base = { slug: slugify(title) || 'event' }
@@ -141,14 +149,6 @@ export function initial(title, art = '') {
           file: '',
         },
       ],
-      criteria: [
-        {
-          name: 'Chart accuracy',
-          detail: 'Correctly identified stars and constellations.',
-          weight: 60,
-        },
-        { name: 'Trail completion', detail: 'Completed station challenges.', weight: 40 },
-      ],
       contactName: 'Mira Das',
     },
     sonic: {
@@ -168,17 +168,7 @@ export function initial(title, art = '') {
       submitFrom: '2027-01-09T10:00',
       requireRepo: true,
       gallery: true,
-      leaderboard: true,
       brief: 'Share your repository and explain what you built for students.',
-      judges: ['judge'],
-      criteria: [
-        { name: 'Campus impact', weight: 50, detail: 'How useful is the solution?' },
-        {
-          name: 'Execution',
-          weight: 50,
-          detail: 'Quality and completeness of the implementation.',
-        },
-      ],
       awards: [{ name: 'Best prototype', amount: 25000, currency: 'INR', detail: '' }],
     },
     court: {

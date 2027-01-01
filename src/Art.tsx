@@ -1,3 +1,5 @@
+import { RallyImage } from './CloudFiles'
+
 export default function Art({
   art,
   image,
@@ -13,7 +15,7 @@ export default function Art({
     image || (['cosmos', 'build', 'court', 'sonic'].includes(art) ? '/' + art + '.webp' : '')
   if (src)
     return (
-      <img
+      <RallyImage
         className={'art print ' + art + (image ? ' custom' : '')}
         src={src}
         alt={alt}

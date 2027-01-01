@@ -12,7 +12,6 @@ export function seed({ run }) {
     ['zoe', 'Zoe Roy', 'Student', null],
     ['lia', 'Lia Dey', 'Student', null],
     ['club', 'Mira Das', 'Organizer', 'Astronomy Club'],
-    ['office', 'Ravi Shah', 'Reviewer', null],
     ['faculty', 'Dr. A. Mehta', 'Instructor', null],
   ])
     run('INSERT INTO people VALUES(?,?,?,?)', ...p)

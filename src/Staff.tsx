@@ -1,52 +1,242 @@
-import { useState } from 'react'
-import { ChevronRight, Plus } from 'lucide-react'
-import { date, range, instant, roll, fields, useApp, type Event } from './model'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { deletableStatuses } from '../shared/site'
+import { date, range, instant, roll, fields, useApp, type Event, type Round } from './model'
 import Art from './Art'
-import { EventFacts } from './Student'
 import { Badge } from './Workflow'
+import { newDrafts, readDraft, removeDraft } from './eventDrafts'
+import { VenueChange } from './EventAlerts'
+
+export function DeleteEvent({
+  event,
+  draftId,
+  updatedAt,
+  version = 0,
+  disabled = false,
+  onDeleted,
+}: {
+  event: Pick<Event, 'status' | 'id' | 'revision' | 'title'>
+  draftId: string
+  updatedAt?: number
+  version?: number
+  disabled?: boolean
+  onDeleted: () => void
+}) {
+  const { actor, busy, send } = useApp()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [error, setError] = useState('')
+  const { id, revision, status } = event
+  if (!deletableStatuses.safeParse(status).success) return null
+  const title = event.title.trim() || 'Untitled event'
+  const label = 'Delete draft'
+  async function confirmDelete() {
+    if (readDraft(actor.id, draftId)?.updatedAt !== updatedAt) {
+      setError('This draft changed in another tab. Reopen it before deleting.')
+      return
+    }
+    dialog.current?.close()
+    const ok = await send(
+      id ? 'deleteEvent' : 'discardDraft',
+      {
+        ...(id ? { event: id, revision, status } : {}),
+        draftId,
+        draftVersion: version,
+      },
+      id ? 'Event deleted' : 'Draft deleted',
+    )
+    if (!ok) return
+    try {
+      removeDraft(actor.id, draftId, updatedAt)
+    } catch {
+      setError('Server draft deleted. Check your browser storage to clear the local copy.')
+      dialog.current?.showModal()
+      return
+    }
+    onDeleted()
+  }
+  return (
+    <>
+      <button
+        className="link deleteEvent"
+        disabled={busy || disabled}
+        aria-label={label + ' · ' + title}
+        onClick={() => {
+          setError('')
+          dialog.current?.showModal()
+        }}
+      >
+        <Trash2 /> Delete
+      </button>
+      <dialog ref={dialog} aria-label={label} className="deleteDialog">
+        <div className="stack">
+          <h2>{label}?</h2>
+          <p>“{title}” will be removed from Club events. This cannot be undone.</p>
+          {error && <p role="alert">{error}</p>}
+          <div className="row wraprow">
+            <button className="btn secondary" onClick={() => dialog.current?.close()}>
+              Cancel
+            </button>
+            <button className="btn danger" disabled={busy || !!error} onClick={confirmDelete}>
+              {label}
+            </button>
+          </div>
+        </div>
+      </dialog>
+    </>
+  )
+}
 
 export function Organizer() {
-  const { events, actor, navigate, open } = useApp()
+  const { events, actor, navigate, open, drafts, workspace } = useApp()
+  const [, refresh] = useState(0)
+  const reload = () => refresh((n) => n + 1)
+  useEffect(() => {
+    window.addEventListener('storage', reload)
+    return () => window.removeEventListener('storage', reload)
+  }, [])
+  const browserDrafts = workspace?.canCreate
+    ? newDrafts(actor.id).filter((draft) => !draft.form.clubId || draft.form.clubId === workspace.id)
+    : []
+  const shared = drafts
+    .filter((d) => d.id.startsWith('new-'))
+    .map((d) => ({
+      key: d.id,
+      draftId: d.id,
+      updatedAt: browserDrafts.find((x) => x.id === d.id)?.updatedAt,
+      event: {
+        ...d,
+        id: 0,
+        revision: 1,
+        status: 'Draft',
+        site: { thumbnail: '', banner: '' },
+        taken: 0,
+        capacity: 0,
+      },
+      incomplete: true,
+      version: d.version,
+      resume: () => navigate('New event', d.id),
+    }))
+  const unfinished = browserDrafts
+    .filter((local) => !drafts.some((d) => d.id === local.id))
+    .map(({ id, form, updatedAt }) => ({
+      key: id,
+      version: 0,
+      draftId: id,
+      updatedAt,
+      event: form,
+      incomplete: true,
+      resume: () => navigate('New event', id),
+    }))
+  const clubEvents = events
+    .filter((event) => event.canManage)
+    .map((event) => {
+      const incomplete = event.status === 'Draft'
+      const draftId = 'event-' + event.id
+      const draft = readDraft(actor.id, draftId)
+      const synced = drafts.find((d) => d.id === draftId)
+      return {
+        key: String(event.id),
+        version: synced?.version ?? 0,
+        draftId,
+        updatedAt: draft?.updatedAt,
+        event:
+          incomplete && synced
+            ? {
+                ...event,
+                title: synced.title,
+                venue: synced.venue,
+                day: synced.day,
+                art: synced.art,
+              }
+            : incomplete && draft?.form?.revision === event.revision
+              ? draft.form
+              : event,
+        incomplete,
+        resume: () => open(event.id),
+      }
+    })
   return (
     <section className="stack">
       <div className="row apart">
         <h2>{actor.club}</h2>
-        <button className="btn" onClick={() => navigate('New event')}>
+        {workspace?.canCreate && <button className="btn" onClick={() => navigate('New event')}>
           <Plus /> New event
-        </button>
+        </button>}
       </div>
-      {events
-        .filter((e) => e.owner === actor.id)
-        .map((e) => (
-          <button className="box row apart listing" key={e.id} onClick={() => open(e.id)}>
-            <div className="row">
-              <div className="tile">
-                <Art art={e.art} image={e.site.thumbnail || e.site.banner} />
+      {!unfinished.length && !shared.length && !clubEvents.length && <p>No events assigned.</p>}
+      {[...unfinished, ...shared, ...clubEvents].map(
+        ({ key, draftId, updatedAt, version, event: e, incomplete, resume }) => (
+          <article className="box row clubListing" key={key}>
+            <button className="row apart listing" onClick={resume}>
+              <div className="row">
+                <div className="tile">
+                  <Art art={e.art} image={e.site.thumbnail || e.site.banner} />
+                </div>
+                <div>
+                  <h3>{e.title.trim() || 'Untitled event'}</h3>
+                  {(e.day || e.venue) && (
+                    <p>{[e.day && date(e.day), e.venue].filter(Boolean).join(' · ')}</p>
+                  )}
+                  {!incomplete && (
+                    <small>
+                      {e.taken} of {e.capacity} places filled
+                    </small>
+                  )}
+                </div>
               </div>
-              <div>
-                <h3>{e.title}</h3>
-                <p>
-                  {date(e.day)} · {e.venue}
-                </p>
-                <small>
-                  {e.taken} of {e.capacity} places filled
-                </small>
+              <div className="row">
+                <Badge text={incomplete ? 'Incomplete' : e.status} />
+                <ChevronRight />
               </div>
-            </div>
-            <div className="row">
-              <Badge text={e.status} />
-              <ChevronRight />
-            </div>
-          </button>
-        ))}
+            </button>
+            <DeleteEvent
+              version={version}
+              key={[e.revision, e.status, updatedAt, version].join('-')}
+              event={e}
+              draftId={draftId}
+              updatedAt={updatedAt}
+              onDeleted={reload}
+            />
+          </article>
+        ),
+      )}
     </section>
   )
 }
+function Reschedule({ event, session }: { event: number; session: Round }) {
+  const { send, busy } = useApp()
+  const [base, load] = useState<Round>()
+  const stale = base && base.revision !== session.revision
+  return (
+    <details onToggle={(toggle) => load(toggle.currentTarget.open ? session : undefined)}>
+      <summary>Reschedule</summary>
+      {base && (
+        <form key={base.revision} className="stack" onSubmit={async (submit) => {
+          submit.preventDefault()
+          const form = submit.currentTarget
+          if (await send('move', { event, round: base.id, revision: base.revision, ...fields(form) }, 'Session moved'))
+            form.closest('details')?.removeAttribute('open')
+        }}>
+          {stale && <div className="notice warn">
+            The session moved to {range(session)}.{' '}
+            <button type="button" className="link" onClick={() => load(session)}>Load latest schedule</button>
+          </div>}
+          <label>New start<input name="begins" type="datetime-local" defaultValue={base.begins} required /></label>
+          <label>New end<input name="ends" type="datetime-local" defaultValue={base.ends} required /></label>
+          <label>Resolve conflicts by<input name="expires" type="datetime-local" required /></label>
+          <button className="btn secondary" disabled={busy || !!stale}>Move and notify roster</button>
+        </form>
+      )}
+    </details>
+  )
+}
+
 export function ClubDetail({ event: e }: { event: Event }) {
-  const { roster, teams, accounts, send, busy } = useApp()
+  const { actor, roster, teams, accounts, send, busy, now } = useApp()
 
   const [student, pick] = useState('')
   const people = roster.filter((r) => r.event === e.id)
+  const competing = people.some((r) => r.student === actor.id && r.duty === 'Participant')
   const row = people.find((r) => r.student === student)
   const live = e.status === 'Live'
 
@@ -120,7 +310,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
                   >
                     <option value="">Select a student</option>
                     {accounts
-                      .filter((a) => a.role === 'Student')
+                      .filter((a) => a.role === 'Student' && a.id !== actor.id)
                       .map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name}
@@ -227,7 +417,9 @@ export function ClubDetail({ event: e }: { event: Event }) {
               </small>
               {live && !s.closed && (
                 <>
-                  {!s.published && (
+                  {!s.published && (competing ? (
+                    <p>Another organizer must shortlist this round when you are competing.</p>
+                  ) : (
                     <form
                       className="box stack"
                       onSubmit={(ev) => {
@@ -268,42 +460,9 @@ export function ClubDetail({ event: e }: { event: Event }) {
                         Publish offers
                       </button>
                     </form>
-                  )}
-                  <details>
-                    <summary>Reschedule</summary>
-                    <form
-                      className="stack"
-                      onSubmit={(ev) => {
-                        ev.preventDefault()
-                        send(
-                          'move',
-                          { event: e.id, round: s.id, ...fields(ev.currentTarget) },
-                          'Session moved',
-                        )
-                      }}
-                    >
-                      <label>
-                        New start
-                        <input
-                          name="begins"
-                          type="datetime-local"
-                          defaultValue={s.begins}
-                          required
-                        />
-                      </label>
-                      <label>
-                        New end
-                        <input name="ends" type="datetime-local" defaultValue={s.ends} required />
-                      </label>
-                      <label>
-                        Resolve conflicts by
-                        <input name="expires" type="datetime-local" required />
-                      </label>
-                      <button className="btn secondary" disabled={busy}>
-                        Move and notify roster
-                      </button>
-                    </form>
-                  </details>
+                  ))}
+                  <Reschedule event={e.id} session={s} />
+                  {now < s.ends && <VenueChange event={e} round={s} />}
                   <details>
                     <summary>End this session</summary>
                     <p>
@@ -329,7 +488,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
                         <div>
                           <b>{r.name}</b>
                           <p>
-                            {r.duty} · {roll(r.student)}
+                            {r.duty} · {r.rollNumber || roll(r.student)}
                           </p>
                           <small>
                             {teams.find((t) => t.id === r.team)?.name} {r.ready ? '' : ' · Forming'}
@@ -344,7 +503,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
                           <small>
                             Arrival · {instant(p.scan.arrival)} · {p.scan.method}
                           </small>
-                          {!e.assignment && !p.scan.revoked && (
+                          {!p.scan.revoked && (
                             <details>
                               <summary>Correct this arrival</summary>
                               <form
@@ -369,7 +528,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
                             </details>
                           )}
                         </>
-                      ) : !e.assignment && p.canScan ? (
+                      ) : p.canScan ? (
                         <details>
                           <summary>Staffed check-in without QR</summary>
                           <form
@@ -404,7 +563,7 @@ export function ClubDetail({ event: e }: { event: Event }) {
               )}
             </section>
           ))}
-          {live && !e.assignment && (
+          {live && (
             <details className="box">
               <summary>Cancel event</summary>
               <form
@@ -431,52 +590,5 @@ export function ClubDetail({ event: e }: { event: Event }) {
         </>
       )}
     </div>
-  )
-}
-export function Review() {
-  const { events: waiting, send, busy, open } = useApp()
-  return (
-    <section className="stack">
-      <h2>Event proposals</h2>
-      {!waiting.length && <div className="empty">No event proposals awaiting review.</div>}
-      <div className="casegrid">
-        {waiting.map((e) => (
-          <section key={e.id} className="box stack">
-            <h3>{e.title}</h3>
-            <EventFacts event={e} />
-            <button className="btn secondary" onClick={() => open(e.id)}>
-              Preview microsite
-            </button>
-            <form
-              className="stack"
-              onSubmit={(ev) => {
-                ev.preventDefault()
-                send('publish', { event: e.id, ...fields(ev.currentTarget) }, 'Event review sent')
-              }}
-            >
-              <label>
-                Decision
-                <select name="status">
-                  <option value="Live">Approve and publish</option>
-                  <option value="Changes">Request changes</option>
-                  <option value="Rejected">Reject</option>
-                </select>
-              </label>
-              <label>
-                Reason
-                <input
-                  name="reason"
-                  placeholder="Required for changes or rejection"
-                  maxLength={500}
-                />
-              </label>
-              <button className="btn" disabled={busy}>
-                Confirm review
-              </button>
-            </form>
-          </section>
-        ))}
-      </div>
-    </section>
   )
 }

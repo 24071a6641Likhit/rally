@@ -4,7 +4,10 @@
 :root {
   font-family: 'DM Sans Variable', sans-serif;
   color: #182233;
-  background: #fff;
+  --paper: #fff;
+  --action: #1f78d1;
+  --action-hover: #1966b4;
+  background: var(--paper);
   --primary: #354f78;
   --ink: #182233;
   --border: #e2e9f4;
@@ -251,7 +254,7 @@ footer.wrap {
 }
 .btn {
   border: 1px solid transparent;
-  background: var(--primary);
+  background: var(--action);
   color: #fff;
   justify-content: center;
   font-weight: 650;
@@ -262,7 +265,7 @@ footer.wrap {
   flex-shrink: 0;
 }
 .btn:hover:not(:disabled) {
-  background: #263c60;
+  background: var(--action-hover);
 }
 .btn.white,
 .btn.secondary {
@@ -279,6 +282,9 @@ footer.wrap {
 }
 .btn.danger {
   background: #803f51;
+}
+.btn.danger:hover:not(:disabled) {
+  background: #693142;
 }
 
 .tile {
@@ -306,7 +312,7 @@ footer.wrap {
   white-space: nowrap;
 }
 .chips [aria-pressed='true'] {
-  background: var(--ink);
+  background: var(--action);
   color: white;
 }
 .fact {
@@ -520,7 +526,7 @@ textarea {
   padding: 60px 10px;
   color: var(--muted);
   font-size: 16px;
-  background: #f6f8fc;
+  background: var(--paper);
 }
 .listing .row {
   gap: 18px;
