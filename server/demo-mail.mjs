@@ -24,7 +24,10 @@ export async function mailDemo(store, origin) {
       if (messages.length > 200) messages.pop()
     }),
   }
-  const password = randomBytes(12).toString('base64url')
+  // Public example credentials apply only to this disposable loopback campus.
+  const password = process.argv.includes('--readme-logins')
+    ? 'RallyDemo2027!'
+    : randomBytes(12).toString('base64url')
   const passwordHash = await hash(password)
   const accounts = store
     .all('SELECT id,name,role FROM people')

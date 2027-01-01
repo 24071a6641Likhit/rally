@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { api } from '../server/index.mjs'
 import { mailDemo } from '../server/demo-mail.mjs'
 import { openStore } from '../server/database.mjs'
@@ -110,6 +111,37 @@ test('demo mail stays separate from SMTP and hosted or non-sample databases', as
     assert.throws(() => mailSettings(true, undefined, () => {}), /local delivery/)
   } finally {
     delete process.env.RALLY_SMTP_URL
+  }
+})
+
+test('README logins cover every fictional user in the disposable demo', async (t) => {
+  const db = openStore(':memory:', { fixtures: true })
+  const server = createServer().listen(0, '127.0.0.1')
+  t.after(() => {
+    server.close()
+    db.db.close()
+  })
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + server.address().port
+  process.argv.push('--readme-logins')
+  let demo
+  try {
+    demo = await mailDemo(db, origin)
+  } finally {
+    process.argv.pop()
+  }
+  server.on('request', api(db, demo.options))
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  const rows = [...readme.matchAll(/`(\w+@campus\.example)` \| `([^`]+)`/g)]
+  assert.deepEqual(rows.map(([, email]) => email).sort(),
+    db.all('SELECT id FROM people').map(({ id }) => id + '@campus.example').sort())
+  for (const [, email, password] of rows) {
+    const response = await fetch(origin + '/api/auth/login', {
+      method: 'POST',
+      headers: { origin, 'x-rally-tab': randomBytes(16).toString('hex'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    })
+    assert.equal(response.status, 200, email)
   }
 })
 

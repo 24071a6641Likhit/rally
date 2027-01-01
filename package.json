@@ -7,6 +7,7 @@
     "accounts": "node server/manage-accounts.mjs",
     "dev": "node server/index.mjs --dev",
     "demo:mail": "npm run build && node server/index.mjs --mail-demo",
+    "demo": "npm run build && node server/index.mjs --mail-demo --readme-logins",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.mjs",
     "test": "node --test tests/*.test.mjs"
