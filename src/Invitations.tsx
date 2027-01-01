@@ -50,7 +50,7 @@ export function TeamRoster({ team }: { team: Team }) {
 }
 
 export function InviteSearch({ team, event }: { team: number; event: Event }) {
-  const { slot, send, busy, invites, navigate, simulated, inAppOnly } = useApp()
+  const { slot, send, busy, invites, navigate, simulated, inAppOnly, profile } = useApp()
   const [query, edit] = useState('')
   const [results, set] = useState<Student[]>([])
   const [status, report] = useState('')
@@ -114,7 +114,7 @@ export function InviteSearch({ team, event }: { team: number; event: Event }) {
       <small>
         {inAppOnly ? 'Search student accounts by name or Rally ID.' : simulated
           ? 'Search registered students and local sample accounts.'
-          : 'Search students with verified Rally accounts.'}{' '}
+          : 'Search students by name or Rally ID.'}{' '}
         Students must have access to this event. Those already registered for it or invited to this
         team are excluded.
       </small>
@@ -147,7 +147,8 @@ export function InviteSearch({ team, event }: { team: number; event: Event }) {
             </button>
           </div>
         ))}
-      {!inAppOnly && <details className="box">
+      {!inAppOnly && !profile.verifiedAt && !simulated && <small>Email invitations require a verified sender account. You can still invite students in Rally.</small>}
+      {!inAppOnly && (profile.verifiedAt != null || simulated) && <details className="box">
         <summary>Invite by email</summary>
         <form className="stack" onSubmit={async (submit) => {
           submit.preventDefault()

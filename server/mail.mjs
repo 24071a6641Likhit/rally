@@ -15,7 +15,7 @@ export function mailSettings(local, directory = localDir, capture) {
   if (capture && (!local || RALLY_SMTP_URL)) throw Error('Demo mail requires local delivery.')
   const localMail = !RALLY_SMTP_URL && local
   if (!localMail && !((RALLY_SMTP_URL || brevo) && RALLY_MAIL_FROM))
-    throw Error('Configure RALLY_SMTP_URL and RALLY_MAIL_FROM.')
+    throw Error('Configure RALLY_MAIL_FROM and RALLY_BREVO_KEY or RALLY_SMTP_URL.')
   const transport = capture
     ? createTransport({ streamTransport: true, buffer: true, newline: 'windows' })
     : localMail || brevo
@@ -104,7 +104,7 @@ export function mailSettings(local, directory = localDir, capture) {
       const legacy =
         (use === 'reset') === exists
           ? 'Your Rally ' +
-            (use === 'reset' ? 'password reset' : 'sign-up') +
+          (use === 'reset' ? 'password reset' : use === 'link' ? 'email verification' : 'sign-up') +
             ' code is ' +
             value +
             '. It expires in 10 minutes.'

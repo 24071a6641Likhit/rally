@@ -114,6 +114,7 @@ export function changeEmailInvite(db, actor, body, now) {
   check(actor.role === 'Student')
   if (body.action === 'inviteEmail') {
     const { event, team, email } = z.object({ event: id, team: id, email: address }).parse(body)
+    check(!email.endsWith('@rally.example'), 'Use Rally search to invite a demo account.', 400)
     const { row, cfg } = openTeamForInvitation(db, actor, team, event)
     clearExpiredInviteLinks(db, now)
     const ownEmail = db.one('SELECT email FROM identities WHERE person=?', actor.id)?.email

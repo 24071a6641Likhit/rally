@@ -26,6 +26,7 @@ import { clubReport, reportCsv } from './reports.mjs'
 export function api(store, options) {
   const app = express()
   store.inAppOnly = !!options.inAppOnly
+  store.pilotDirectory = !!store.refresh
   app.disable('x-powered-by')
   app.get('/healthz', async (_req, res) => {
     try {
@@ -144,6 +145,9 @@ export function api(store, options) {
     if (!req.body?.action) throw new Problem('Expected an action.', 400)
     if (options.inAppOnly && req.body.action === 'inviteEmail')
       throw new Problem('Email is disabled for this pilot. Invite the student in Rally.', 409)
+    if (store.pilotDirectory && req.body.action === 'inviteEmail' &&
+      !store.one('SELECT 1 FROM identities WHERE person=? AND verifiedAt IS NOT NULL', res.locals.actor.id))
+      throw new Problem('Verify your email before sending invitations by email.', 403)
     const person = res.locals.actor.id
     const selector = req.get('x-rally-club')
     const effects = { scheduledChanged: false }
@@ -350,10 +354,10 @@ async function start() {
     )
   }
   const server = attachUpdates(app, store, origin)
-  if (!cloud) {
+  await store.write(() => {
     markInterruptedMail(store)
     store.run("UPDATE email_invites SET status='Uncertain',pendingToken=NULL WHERE status='Sending'")
-  }
+  })
   server.once('close', startScheduledWork(app, store))
   server.once('close', startAlertMail(app, store, options))
   server.listen(port, render ? '0.0.0.0' : '127.0.0.1', () => console.log('Rally · ' + origin))

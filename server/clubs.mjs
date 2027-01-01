@@ -317,7 +317,7 @@ export function clubMemberCandidates(db, actor, club, input) {
         AND NOT EXISTS (SELECT 1 FROM club_members m WHERE m.club=? AND m.person=p.id)
         AND ${email ? 'i.email=?' : 'instr(lower(p.name),lower(?))>0'}
       ORDER BY p.name,p.id LIMIT 8`,
-    Number(db.simulated), Number(!!db.inAppOnly), clubId, query,
+    Number(db.simulated), Number(!!(db.inAppOnly || db.pilotDirectory)), clubId, query,
   )
 }
 
@@ -340,7 +340,7 @@ function requireMemberAccount(db, person) {
   `,
       person,
       Number(db.simulated),
-      Number(!!db.inAppOnly),
+      Number(!!(db.inAppOnly || db.pilotDirectory)),
     ),
     'Select a campus account.',
     400,

@@ -17,6 +17,10 @@ export function installAccounts(store) {
       expires INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS session_person ON login_sessions(person);
+    CREATE TABLE IF NOT EXISTS pilot_aliases(
+      address TEXT PRIMARY KEY COLLATE NOCASE,
+      person TEXT NOT NULL UNIQUE REFERENCES identities(person) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS email_codes(
       email TEXT COLLATE NOCASE, purpose TEXT, digest TEXT NOT NULL, expires INTEGER NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(email,purpose)
@@ -142,25 +146,30 @@ export function registerAccountRoutes(app, store, { origin, deliverCode, localMa
       const person = randomBytes(12).toString('hex')
       const passwordHash = await hash(secret)
       await issue(req, res, person, passwordHash, () => {
-        check(!one('SELECT 1 FROM identities WHERE email=?', address),
+        check(!one('SELECT 1 FROM identities WHERE email=?', address) &&
+          !one('SELECT 1 FROM pilot_aliases WHERE address=?', address),
           'That username is taken. Try another or sign in.', 409)
         run("INSERT INTO people VALUES(?,?,'Student',NULL)", person, name)
         run("INSERT INTO identities(person,email,passwordHash,profile,requested,created) VALUES(?,?,?,?,'Student',?)",
           person, address, passwordHash, JSON.stringify({ name }), Date.now())
       })
     })
-    // Normalize before applying the address limit so both login forms share it.
-    app.post('/api/auth/login', (req, res, next) => {
-      if (typeof req.body?.email === 'string' && !req.body.email.includes('@'))
-        req.body.email = pilotUsername.parse(req.body.email)
-      next()
-    })
   }
-  app.post('/api/auth/code', addressLimit(5), async (req, res) => {
-    const { email: address, purpose: use } = z.object({ email, purpose }).parse(req.body)
+  // Existing usernames keep working after enabling email and after linking a mailbox.
+  app.post('/api/auth/login', (req, res, next) => {
+    const login = req.body?.email
+    if (typeof login === 'string') {
+      const address = login.includes('@') ? email.parse(login) : pilotUsername.parse(login)
+      req.body.email = one(`SELECT i.email FROM pilot_aliases a JOIN identities i ON i.person=a.person
+        WHERE a.address=?`, address)?.email ?? address
+    }
+    next()
+  })
+  const codeLimit = addressLimit(5)
+  async function sendCode(address, use, key = use) {
     check(
       !address.endsWith('@rally.example'),
-      'Use your own email address. Local sample accounts use the credentials file.',
+      'Use a real email address. Demo addresses cannot receive mail.',
       400,
     )
     const value = String(randomInt(10000000, 100000000))
@@ -169,7 +178,7 @@ export function registerAccountRoutes(app, store, { origin, deliverCode, localMa
     const proof = await hash(value)
     await write(() => {
       run('DELETE FROM email_codes WHERE expires<=?', now)
-      const last = one('SELECT expires FROM email_codes WHERE email=? AND purpose=?', address, use)
+      const last = one('SELECT expires FROM email_codes WHERE email=? AND purpose=?', address, key)
       check(
         !last || last.expires <= now + 540000,
         'Wait a minute before requesting another code.',
@@ -178,7 +187,7 @@ export function registerAccountRoutes(app, store, { origin, deliverCode, localMa
       run(
         'INSERT OR REPLACE INTO email_codes(email,purpose,digest,expires) VALUES(?,?,?,?)',
         address,
-        use,
+        key,
         proof,
         now + 600000,
       )
@@ -189,6 +198,10 @@ export function registerAccountRoutes(app, store, { origin, deliverCode, localMa
       await write(() => run('DELETE FROM email_codes WHERE digest=?', proof))
       throw new Problem('Unable to deliver email. Please try again later.', 503)
     }
+  }
+  app.post('/api/auth/code', codeLimit, async (req, res) => {
+    const { email: address, purpose: use } = z.object({ email, purpose }).parse(req.body)
+    await sendCode(address, use)
     res.json({ localMail, demoMail })
   })
   async function verifyCode(address, use, value) {
@@ -306,6 +319,42 @@ export function registerAccountRoutes(app, store, { origin, deliverCode, localMa
     res.locals.actor = one('SELECT id,name,club,role FROM people WHERE id=?', session.person)
     next()
   })
+  if (!store.inAppOnly) {
+    // Shared fixture accounts can never be converted to personal recovery addresses.
+    function eligible(person) {
+      const row = one('SELECT email,passwordHash,verifiedAt FROM identities WHERE person=?', person)
+      check(/^[a-f0-9]{24}$/.test(person) && row?.verifiedAt == null && row?.email.endsWith('@rally.example'),
+        'Only personal username accounts can add an email.', 403)
+      return row
+    }
+    app.post('/api/auth/link-code', codeLimit, async (req, res) => {
+      const person = res.locals.actor.id
+      eligible(person)
+      await sendCode(email.parse(req.body.email), 'link', 'link-' + person)
+      res.json({ ok: true })
+    })
+    app.post('/api/auth/link', ipLimit(12), async (req, res) => {
+      const { email: address, password: secret, code: value } =
+        z.object({ email, password, code }).strict().parse(req.body)
+      const person = res.locals.actor.id
+      const row = eligible(person)
+      const consume = await verifyCode(address, 'link-' + person, value)
+      check(await verify(row.passwordHash, secret), 'Incorrect password.', 400)
+      await write(() => {
+        const session = resolveSession(store, req.get('x-rally-tab'), req.headers.cookie, secure)
+        check(session?.person === person && eligible(person).passwordHash === row.passwordHash,
+          'Please sign in again.', 401)
+        consume()
+        check(!one('SELECT 1 FROM identities WHERE email=?', address), 'This address is already registered.', 409)
+        run('INSERT INTO pilot_aliases(address,person) VALUES(?,?)', row.email, person)
+        run('UPDATE identities SET email=?,verifiedAt=?,revision=revision+1 WHERE person=?', address, Date.now(), person)
+        run('DELETE FROM email_codes WHERE email=? OR purpose=?', address, 'link-' + person)
+        run('DELETE FROM login_sessions WHERE person=? AND digest<>?', person, session.digest)
+      })
+      app.emit('updated')
+      res.json({ ok: true })
+    })
+  }
 }
 
 export function accountChange(store, actor, body) {

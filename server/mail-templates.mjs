@@ -116,7 +116,8 @@ export function accountMail({ address, use, value, exists }) {
     subject: reset ? 'Your Rally password reset code' : 'Your Rally verification code',
     label,
     heading,
-    copy: `Enter this code in Rally to ${reset ? 'reset the password for' : 'finish creating your account with'} ${address}.`,
+    copy: `Enter this code in Rally to ${reset ? 'reset the password for' : use === 'link'
+      ? 'link your existing username account to' : 'finish creating your account with'} ${address}.`,
     code: value,
     note: 'Your code expires in 10 minutes. Never share it with anyone. ' + note,
   })

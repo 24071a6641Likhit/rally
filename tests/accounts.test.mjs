@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
+import { hash } from '@node-rs/argon2'
 import { io } from 'socket.io-client'
 import { openStore } from '../server/database.mjs'
 import { api, attachUpdates } from '../server/index.mjs'
@@ -59,6 +60,41 @@ test('pilot signup gives a persistent student login without claiming a real emai
   assert.equal((await query(slot, 'auth/reset', {})).status, 403)
   assert.equal(mail.size, 0)
   assert.equal(db.one('SELECT count(*) n FROM identities').n, 1)
+})
+
+test('a personal pilot login can verify email without changing the account or losing its username', async t => {
+  const { db, query, mail } = await setup(t, true)
+  const secret = newSlot()
+  const proof = await hash(secret)
+  const person = randomBytes(12).toString('hex')
+  db.run("INSERT INTO people VALUES(?, 'Reader', 'Student', NULL)", person)
+  for (const [id, login] of [[person, 'reader'], ['anika', 'anika']])
+    db.run("INSERT INTO identities(person,email,passwordHash,profile,requested,created) VALUES(?,?,?,'{}','Student',0)",
+      id, login + '@rally.example', proof)
+  const slot = newSlot(), fixture = newSlot(), second = newSlot()
+  const login = (slot, email, password = secret) => query(slot, 'auth/login', { email, password })
+  assert.equal((await login(slot, 'reader')).status, 200)
+  assert.equal((await login(second, 'reader@rally.example')).status, 200)
+  assert.equal((await login(fixture, 'anika')).status, 200)
+  const email = 'reader@campus.example'
+  assert.equal((await query(fixture, 'auth/link-code', { email })).status, 403)
+  assert.equal((await query(slot, 'auth/link-code', { email })).status, 200)
+  const body = { email, password: secret, code: mail.get(email) }
+  assert.equal((await query(slot, 'auth/link', { ...body, code: '00000000' })).status, 400)
+  assert.equal((await query(slot, 'auth/link', { ...body, password: newSlot() })).status, 400)
+  assert.equal((await query(slot, 'auth/link', body)).status, 200)
+  assert.equal((await query(second)).status, 401)
+  assert.equal((await query(slot)).actor.id, person)
+  assert.ok((await query(slot)).profile.verifiedAt)
+  assert.equal((await query(slot, 'auth/link', body)).status, 403)
+  assert.equal((await login(second, email)).status, 200)
+  assert.equal((await login(second, 'Reader')).status, 200)
+  assert.equal((await query(second)).actor.id, person)
+  assert.equal((await query(slot, 'auth/code', { email, purpose: 'reset' })).status, 200)
+  const password = newSlot()
+  assert.equal((await query(slot, 'auth/reset', { email, code: mail.get(email), password })).status, 200)
+  assert.equal((await login(second, 'reader')).status, 401)
+  assert.equal((await login(second, 'reader', password)).status, 200)
 })
 
 test('username signup cannot bypass verification outside the pilot', async t => {

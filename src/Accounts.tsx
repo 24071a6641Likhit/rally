@@ -175,7 +175,7 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
         : 'Create your account'
       : 'Reset your password'
   function go(next: Mode) {
-    if (inAppOnly && email.includes('@')) setEmail('')
+    if (next !== 'login' && (inAppOnly || !email.includes('@') || /@rally\.example$/i.test(email))) setEmail('')
     setMode(next)
     setSent(false)
     fail('')
@@ -278,14 +278,14 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
               </label>
             )}
             <label>
-              {pilotSignup ? 'Username' : inAppOnly ? 'Username or email address' : 'Email address'}
+              {pilotSignup ? 'Username' : login ? 'Username or email address' : 'Email address'}
               <input
-                type={inAppOnly ? 'text' : 'email'}
-                name={inAppOnly ? 'username' : undefined}
+                type={login || pilotSignup ? 'text' : 'email'}
+                name={login || pilotSignup ? 'username' : undefined}
                 autoCapitalize="none"
                 spellCheck={false}
                 autoComplete="username"
-                placeholder={pilotSignup ? 'e.g. sky_reader' : inAppOnly ? 'Username or demo email' : 'you@campus.edu'}
+                placeholder={pilotSignup ? 'e.g. sky_reader' : login ? 'Username or email' : 'you@campus.edu'}
                 maxLength={pilotSignup ? 30 : 254}
                 pattern={pilotSignup ? '[A-Za-z0-9][A-Za-z0-9_]{2,29}' : undefined}
                 value={email}
@@ -385,9 +385,59 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
   )
 }
 
+function LinkEmail() {
+  const { requestHeaders } = useApp()
+  const [sent, setSent] = useState(false)
+  const [busy, working] = useState(false)
+  const [error, fail] = useState('')
+  async function submit(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault()
+    if (busy) return
+    const fields = Object.fromEntries(new FormData(ev.currentTarget))
+    working(true)
+    fail('')
+    try {
+      const res = await fetch('/api/auth/' + (sent ? 'link' : 'link-code'), {
+        method: 'POST',
+        headers: { ...requestHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(fields),
+      })
+      if (!res.ok) throw Error((await res.json()).error || 'Please try again.')
+      if (sent) location.reload()
+      else setSent(true)
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Unable to connect.')
+    } finally {
+      working(false)
+    }
+  }
+  return (
+    <form className="stack divider" onSubmit={submit}>
+      <h3>Add a verified email</h3>
+      <p>Use email for password recovery, team invitations and urgent alerts. Your username will still work.</p>
+      <label>
+        Email address
+        <input name="email" type="email" autoComplete="email" maxLength={254} readOnly={sent || busy} required />
+      </label>
+      {sent && <>
+        <p role="status">Check your inbox for an 8-digit code. It expires in 10 minutes.</p>
+        <label>Email code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" required /></label>
+        <label>Current Rally password<input name="password" type="password" autoComplete="current-password" required /></label>
+        <small>Verifying signs you out of other sessions. Save any profile edits first.</small>
+        <button type="button" className="link" disabled={busy} onClick={() => { setSent(false); fail('') }}>
+          Change email or request another code
+        </button>
+      </>}
+      {error && <p role="alert" className="notice warn">{error}</p>}
+      <button className="btn" disabled={busy}>{busy ? 'Please wait…' : sent ? 'Verify email' : 'Send verification code'}</button>
+    </form>
+  )
+}
+
 export function AccountPanel({ logout }: { logout: () => void }) {
   const { actor, campusRole, profile, send, busy, inAppOnly } = useApp()
   const [original, reset] = useState(profile)
+  const personalLogin = !profile.verifiedAt && profile.email.endsWith('@rally.example') && /^[a-f0-9]{24}$/.test(actor.id)
   return (
     <section className="stack">
       <div>
@@ -396,7 +446,7 @@ export function AccountPanel({ logout }: { logout: () => void }) {
         <p>
           {inAppOnly ? original.email.replace(/@rally\.example$/, '') : original.email} · {roleName(campusRole)}
         </p>
-        <small>{original.verifiedAt ? 'Email verified' : inAppOnly ? 'Demo account' : 'Sample account'}</small>
+        <small>{original.verifiedAt ? 'Email verified' : personalLogin ? 'Username account' : 'Sample account'}</small>
       </div>
       <div className="row wraprow">
         <button className="btn secondary" disabled={busy} onClick={logout}>
@@ -409,6 +459,7 @@ export function AccountPanel({ logout }: { logout: () => void }) {
         </button>
       </div>
       <p>Switching signs you out here. Other tabs stay signed in.</p>
+      {!inAppOnly && personalLogin && <LinkEmail />}
       <form
         key={original.revision}
         className="stack divider"

@@ -12,7 +12,51 @@ import { mailSettings } from '../server/mail.mjs'
 // Node runs this file in a separate process. Never use a developer's mail provider.
 delete process.env.RALLY_SMTP_URL
 delete process.env.RALLY_ORIGIN
+delete process.env.RALLY_MAIL_MODE
+delete process.env.RALLY_BREVO_KEY
+delete process.env.RALLY_MAIL_FROM
+delete process.env.RALLY_ALERT_FROM
 process.env.NODE_ENV = 'test'
+
+test('hosted Brevo transport sends account codes, team links and alerts and reports failed delivery', async t => {
+  const deliveries = []
+  let status = 201
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.brevo.com/v3/smtp/email')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.headers['api-key'], 'test-only')
+    deliveries.push(JSON.parse(options.body))
+    return new Response('{}', { status })
+  })
+  process.env.RALLY_BREVO_KEY = 'test-only'
+  process.env.RALLY_MAIL_FROM = 'rally@campus.example'
+  t.after(() => {
+    delete process.env.RALLY_BREVO_KEY
+    delete process.env.RALLY_MAIL_FROM
+  })
+  const mail = mailSettings(false)
+  const address = 'recipient@campus.example'
+  const link = 'https://campus.example/?view=Requests#invite=token'
+  const code = { address, value: '12345678', use: 'link', exists: false }
+  await mail.deliverCode(code)
+  await mail.deliverInvite({ id: 1, address, link, captain: 'Dev', event: 'Sprint', team: 'Sky',
+    begins: '2027-01-09T10:00', expires: '2027-01-09T09:00' })
+  await mail.deliverOperational({ address, link, subject: 'New venue', message: 'Meet at the library',
+    deliveryKey: '1.2.3', event: 'Sprint', club: 'Coding Club' })
+  for (const msg of deliveries) {
+    assert.equal(msg.sender.email, 'rally@campus.example')
+    assert.deepEqual(msg.to, [{ email: address }])
+    assert.ok(msg.subject && msg.htmlContent && msg.textContent)
+  }
+  assert.match(deliveries[0].textContent, /link your existing username/)
+  assert.match(deliveries[0].htmlContent, /12345678/)
+  assert.ok(deliveries[1].textContent.includes(link))
+  assert.match(deliveries[2].htmlContent, /Meet at the library/)
+  status = 429
+  await assert.rejects(mail.deliverCode(code), { responseCode: 451 })
+  status = 401
+  await assert.rejects(mail.deliverCode(code), { responseCode: 550 })
+})
 
 test('account templates include a code only for a valid sign-up or reset', () => {
   for (const use of ['signup', 'reset'])
