@@ -1,6 +1,6 @@
 # Rally · Campus clubs and events
 
-For the Render and Supabase demo, see [Hosted Rally pilot](docs/hosted-pilot.md). It uses assigned demo accounts and persists changes across deployments.
+For the Render and Supabase demo, see [Hosted Rally pilot](docs/hosted-pilot.md). Students can create accounts with a username and password. Changes persist across deployments.
 
 Rally brings event discovery, team formation and verified arrivals into one campus app. A student can join a club activity, view their schedule, and use a personal pass at the venue. Instructors see which enrolled students checked in during their classes. They decide attendance separately.
 

@@ -34,12 +34,46 @@ test('a required PDF answer rejects missing and invalid files and accepts a PDF'
   assert.equal(result.status, 200, result.error)
 })
 
-async function setup(t, fixtures = false) {
+test('pilot signup gives a persistent student login without claiming a real email', async t => {
+  const { query, db, mail } = await setup(t, true, true)
+  const slot = newSlot()
+  const body = { username: 'Sky_Reader', name: 'Sky Reader', password: newSlot() }
+  const create = data => query(slot, 'auth/signup', data)
+  for (const bad of [{ role: 'Administrator' }, { email: 'sky@example.com' }, { username: 'a@b.com' },
+    { name: '  ' }, { password: 'short' }, { username: 'ab' }])
+    assert.equal((await create({ ...body, ...bad })).status, 400)
+  assert.equal((await create(body)).status, 200)
+  const state = await query(slot)
+  assert.equal(state.actor.role, 'Student')
+  assert.equal(state.actor.name, body.name)
+  assert.equal(state.profile.verifiedAt, null)
+  assert.equal(state.profile.email, 'sky_reader@rally.example')
+  assert.equal((await create({ ...body, username: 'sky_reader' })).status, 409)
+  assert.equal((await query(slot, 'logout', {})).status, 200)
+  assert.equal((await query(slot)).status, 401)
+  const login = email => query(slot, 'auth/login', { email, password: body.password })
+  assert.equal((await login('SKY_READER')).status, 200)
+  assert.equal((await query(slot)).actor.id, state.actor.id)
+  assert.equal((await login(state.profile.email)).status, 200)
+  assert.equal((await query(slot, 'auth/code', {})).status, 403)
+  assert.equal((await query(slot, 'auth/reset', {})).status, 403)
+  assert.equal(mail.size, 0)
+  assert.equal(db.one('SELECT count(*) n FROM identities').n, 1)
+})
+
+test('username signup cannot bypass verification outside the pilot', async t => {
+  const { query } = await setup(t)
+  const result = await query(newSlot(), 'auth/signup', { username: 'reader', name: 'Sky', password: newSlot() })
+  assert.equal(result.status, 400)
+})
+
+async function setup(t, fixtures = false, inAppOnly = false) {
   const db = openStore(':memory:', { fixtures })
   const mail = new Map(),
     cookies = new Map()
   const app = api(db, {
     origin,
+    inAppOnly,
     deliverCode: async ({ address, value }) => mail.set(address, value),
   })
   const server = attachUpdates(app, db, origin).listen(0, '127.0.0.1')

@@ -12,13 +12,14 @@ export function candidates(db, actor, team, { query, student, event }) {
   const value = student || z.string().trim().min(1).max(100).parse(query)
   const people = db.all(
     `SELECT p.id,p.name FROM people p JOIN identities a ON a.person=p.id
-    WHERE p.role='Student' AND (a.verifiedAt IS NOT NULL OR (? AND a.email=p.id||'@rally.example')) AND p.id<>? AND ${match}
+    WHERE p.role='Student' AND (a.verifiedAt IS NOT NULL OR (? AND a.email=p.id||'@rally.example')
+      OR (? AND a.email LIKE '%@rally.example')) AND p.id<>? AND ${match}
     AND (? OR p.id IN (SELECT value FROM json_each(?)))
     AND NOT EXISTS (SELECT 1 FROM roster WHERE event=? AND student=p.id)
     AND NOT EXISTS (SELECT 1 FROM invites i LEFT JOIN email_invites m ON m.requestId=i.requestId
       WHERE i.team=? AND i.student=p.id AND (m.id IS NULL OR (m.revoked IS NULL AND m.expires>?)))
     ORDER BY p.name COLLATE NOCASE,p.id LIMIT 12`,
-    Number(db.simulated || !!db.inAppOnly), actor.id, value, ...(student ? [] : [value]), Number(cfg.visibility === 'Public'),
+    Number(db.simulated), Number(!!db.inAppOnly), actor.id, value, ...(student ? [] : [value]), Number(cfg.visibility === 'Public'),
     JSON.stringify(cfg.audience), row.id, team, now,
   )
   return { people, teamName: row.teamName }

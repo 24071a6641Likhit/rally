@@ -150,10 +150,12 @@ function Password({ login }: { login: boolean }) {
 type Mode = 'login' | 'signup' | 'reset'
 export function SignIn({ slot, done }: { slot: string; done: () => void }) {
   const [mode, setMode] = useState<Mode>('login')
-  const [assigned, setAssigned] = useState<boolean>()
+  const [inAppOnly, setInAppOnly] = useState<boolean>()
   useEffect(() => {
-    fetch('/healthz').then(res => res.json()).then(info => setAssigned(info.inAppOnly))
-      .catch(() => setAssigned(false))
+    fetch('/healthz').then(res => res.json()).then(info => {
+      if (typeof info.inAppOnly !== 'boolean') throw Error()
+      setInAppOnly(info.inAppOnly)
+    }).catch(() => fail('Could not load account options. Refresh the page to try again.'))
   }, [])
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
@@ -164,6 +166,7 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
   const [note, inform] = useState('')
   const login = mode === 'login',
     signup = mode === 'signup'
+  const pilotSignup = signup && inAppOnly
   const title = login
     ? 'Sign in to Rally'
     : signup
@@ -172,6 +175,7 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
         : 'Create your account'
       : 'Reset your password'
   function go(next: Mode) {
+    if (inAppOnly && email.includes('@')) setEmail('')
     setMode(next)
     setSent(false)
     fail('')
@@ -194,6 +198,12 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
     fail('')
     inform('')
     try {
+      if (pilotSignup && ev) {
+        const form = new FormData(ev.currentTarget)
+        await request('signup', { username: email, name: form.get('name'), password: form.get('password') })
+        done()
+        return
+      }
       if (!ev || (!login && !sent)) {
         const result = await request('code', { email, purpose: mode })
         setSent(true)
@@ -241,7 +251,9 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
           </div>
           <h1>{title}</h1>
           {login ? (
-            <p>{assigned ? 'Use your assigned demo account. Notifications arrive in your Rally inbox.' : 'Find events, meet teammates and manage your schedule.'}</p>
+            <p>Find events, meet teammates and manage your schedule.</p>
+          ) : pilotSignup ? (
+            <p>Join the demo as a student. Choose a display name others can see and a password you can save. Email recovery is unavailable.</p>
           ) : sent ? (
             <p>
               {demoMail ? (
@@ -259,17 +271,29 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
             </p>
           )}
           <form className="stack" key={mode + sent} onSubmit={submit}>
+            {pilotSignup && (
+              <label>
+                Display name
+                <input name="name" autoComplete="nickname" maxLength={100} required />
+              </label>
+            )}
             <label>
-              Email address
+              {pilotSignup ? 'Username' : inAppOnly ? 'Username or email address' : 'Email address'}
               <input
-                type="email"
+                type={inAppOnly ? 'text' : 'email'}
+                name={inAppOnly ? 'username' : undefined}
+                autoCapitalize="none"
+                spellCheck={false}
                 autoComplete="username"
-                placeholder="you@campus.edu"
+                placeholder={pilotSignup ? 'e.g. sky_reader' : inAppOnly ? 'Username or demo email' : 'you@campus.edu'}
+                maxLength={pilotSignup ? 30 : 254}
+                pattern={pilotSignup ? '[A-Za-z0-9][A-Za-z0-9_]{2,29}' : undefined}
                 value={email}
                 required
                 readOnly={sent}
                 onChange={(e) => setEmail(e.target.value)}
               />
+              {pilotSignup && <small>Use 3–30 letters, numbers or underscores. Start with a letter or number.</small>}
             </label>
             {sent && (
               <div className="codeRow">
@@ -300,8 +324,8 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
                 <PersonalFields role="Student" />
               </>
             )}
-            {(login || sent) && <Password login={login} />}
-            {login && assigned === false && (
+            {(login || sent || pilotSignup) && <Password login={login} />}
+            {login && inAppOnly === false && (
               <button
                 className="link forgot"
                 disabled={busy}
@@ -322,7 +346,7 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
                 ? 'Please wait…'
                 : login
                   ? 'Sign in'
-                  : sent
+                  : sent || pilotSignup
                     ? signup
                       ? 'Create account'
                       : 'Update password'
@@ -341,11 +365,11 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
               </button>
             )}
           </form>
-          {assigned === false && <div className="authSwitch">
+          <div className="authSwitch">
             {login ? (
               <>
                 New to Rally?{' '}
-                <button className="link" disabled={busy} onClick={() => go('signup')}>
+                <button className="link" disabled={busy || inAppOnly === undefined} onClick={() => go('signup')}>
                   Create account
                 </button>
               </>
@@ -354,7 +378,7 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
                 <ArrowLeft /> Back to sign in
               </button>
             )}
-          </div>}
+          </div>
         </div>
       </section>
     </main>
@@ -362,7 +386,7 @@ export function SignIn({ slot, done }: { slot: string; done: () => void }) {
 }
 
 export function AccountPanel({ logout }: { logout: () => void }) {
-  const { actor, campusRole, profile, send, busy } = useApp()
+  const { actor, campusRole, profile, send, busy, inAppOnly } = useApp()
   const [original, reset] = useState(profile)
   return (
     <section className="stack">
@@ -370,9 +394,9 @@ export function AccountPanel({ logout }: { logout: () => void }) {
         <h3>{actor.name}</h3>
         {campusRole === 'Student' && <small>Rally {roll(actor.id)}</small>}
         <p>
-          {original.email} · {roleName(campusRole)}
+          {inAppOnly ? original.email.replace(/@rally\.example$/, '') : original.email} · {roleName(campusRole)}
         </p>
-        <small>{original.verifiedAt ? 'Email verified' : 'Sample account'}</small>
+        <small>{original.verifiedAt ? 'Email verified' : inAppOnly ? 'Demo account' : 'Sample account'}</small>
       </div>
       <div className="row wraprow">
         <button className="btn secondary" disabled={busy} onClick={logout}>
@@ -404,8 +428,7 @@ export function AccountPanel({ logout }: { logout: () => void }) {
         <h3>Profile details</h3>
         {!original.verifiedAt && !original.phone && (
           <p className="notice">
-            This sample account was created with only a name and email. Complete the fields
-            below to save your profile.
+            Your account is ready to use. If you edit this profile, complete the required fields below.
           </p>
         )}
         {profile.revision !== original.revision && (

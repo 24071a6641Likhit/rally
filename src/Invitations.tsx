@@ -112,7 +112,7 @@ export function InviteSearch({ team, event }: { team: number; event: Event }) {
         />
       </label>
       <small>
-        {inAppOnly ? 'Search assigned student accounts.' : simulated
+        {inAppOnly ? 'Search student accounts by name or Rally ID.' : simulated
           ? 'Search registered students and local sample accounts.'
           : 'Search students with verified Rally accounts.'}{' '}
         Students must have access to this event. Those already registered for it or invited to this

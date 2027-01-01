@@ -39,8 +39,8 @@ export function api(store, options) {
     await store.refresh()
     next()
   })
-  if (options.inAppOnly) app.use(['/api/auth/code', '/api/auth/reset', '/api/auth/signup'], (_req, res) =>
-    res.status(403).json({ error: 'This pilot uses preassigned accounts. Contact the organizer.' }))
+  if (options.inAppOnly) app.use(['/api/auth/code', '/api/auth/reset'], (_req, res) =>
+    res.status(403).json({ error: 'Email delivery and password recovery are unavailable in this demo.' }))
   app.use('/api/auth', express.json({ limit: '16kb' }))
   registerAccountRoutes(app, store, options)
   if (store.download) app.get('/api/files/:key', (req, res) =>

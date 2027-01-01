@@ -27,6 +27,11 @@ export function installAccounts(store) {
 const text = z.string().trim().min(1).max(100)
 const optional = z.string().trim().max(100).default('')
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254))
+// A reserved, non-deliverable address lets pilot usernames share the existing
+// unique login index without making any claim about a real mailbox.
+const pilotUsername = z.string().trim().toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9_]{2,29}$/, 'Use 3–30 letters, digits or underscores. Start with a letter or digit.')
+  .transform(name => name + '@rally.example')
 const code = z.string().regex(/^\d{8}$/, 'Enter the 8-digit code.')
 const password = z.string().min(15).max(256)
 const purpose = z.enum(['signup', 'reset'])
@@ -95,11 +100,12 @@ export function registerAccountRoutes(app, store, { origin, deliverCode, localMa
     if (req.method !== 'GET') check(req.is('application/json'), 'Expected JSON.', 400)
     next()
   })
-  async function issue(req, res, person, passwordHash) {
+  async function issue(req, res, person, passwordHash, createAccount) {
     const slot = req.get('x-rally-tab')
     const prior = resolveSession(store, slot, req.headers.cookie, secure)
     const token = newToken()
     await write(() => {
+      createAccount?.()
       if (passwordHash) check(one('SELECT 1 FROM identities WHERE person=? AND passwordHash=?', person, passwordHash),
         'Please sign in again.', 401)
       run(
@@ -126,6 +132,30 @@ export function registerAccountRoutes(app, store, { origin, deliverCode, localMa
     res.json({ ok: true })
   }
   app.use('/api/auth', ipLimit(80))
+  if (store.inAppOnly) {
+    app.post('/api/auth/signup', ipLimit(25), async (req, res) => {
+      const { username: address, name, password: secret } = z.object({
+        username: pilotUsername,
+        name: text,
+        password,
+      }).strict().parse(req.body)
+      const person = randomBytes(12).toString('hex')
+      const passwordHash = await hash(secret)
+      await issue(req, res, person, passwordHash, () => {
+        check(!one('SELECT 1 FROM identities WHERE email=?', address),
+          'That username is taken. Try another or sign in.', 409)
+        run("INSERT INTO people VALUES(?,?,'Student',NULL)", person, name)
+        run("INSERT INTO identities(person,email,passwordHash,profile,requested,created) VALUES(?,?,?,?,'Student',?)",
+          person, address, passwordHash, JSON.stringify({ name }), Date.now())
+      })
+    })
+    // Normalize before applying the address limit so both login forms share it.
+    app.post('/api/auth/login', (req, res, next) => {
+      if (typeof req.body?.email === 'string' && !req.body.email.includes('@'))
+        req.body.email = pilotUsername.parse(req.body.email)
+      next()
+    })
+  }
   app.post('/api/auth/code', addressLimit(5), async (req, res) => {
     const { email: address, purpose: use } = z.object({ email, purpose }).parse(req.body)
     check(
