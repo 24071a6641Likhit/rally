@@ -562,7 +562,7 @@ test('a full team clears other invitations and cannot invite beyond capacity', (
   assert.throws(() => doAs('dev', 'invite', { team: 1, student: 'anika' }), /No places/)
 })
 
-test('Lia is searchable and can accept with a provisioned sample login only on a simulated campus', (t) => {
+test('sample logins are searchable only on a simulated campus or assigned-account pilot', (t) => {
   const { db, see, doAs } = scenario(t)
   const captain = see('dev').actor
   const find = (query) => candidates(db, captain, 3, { query }).people
@@ -575,6 +575,9 @@ test('Lia is searchable and can accept with a provisioned sample login only on a
   db.simulated = false
   assert.deepEqual(find('LIA'), [])
   assert.throws(() => doAs('dev', 'invite', { event: 3, team: 3, student: 'lia' }), /eligible/)
+  db.inAppOnly = true
+  assert.equal(find('lia')[0].name, 'Lia Dey')
+  db.inAppOnly = false
   db.simulated = true
   for (const query of ['lia', 'LIA', 'Lia Dey', '  lia  '])
     assert.deepEqual(

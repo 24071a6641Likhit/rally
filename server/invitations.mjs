@@ -18,7 +18,7 @@ export function candidates(db, actor, team, { query, student, event }) {
     AND NOT EXISTS (SELECT 1 FROM invites i LEFT JOIN email_invites m ON m.requestId=i.requestId
       WHERE i.team=? AND i.student=p.id AND (m.id IS NULL OR (m.revoked IS NULL AND m.expires>?)))
     ORDER BY p.name COLLATE NOCASE,p.id LIMIT 12`,
-    Number(db.simulated), actor.id, value, ...(student ? [] : [value]), Number(cfg.visibility === 'Public'),
+    Number(db.simulated || !!db.inAppOnly), actor.id, value, ...(student ? [] : [value]), Number(cfg.visibility === 'Public'),
     JSON.stringify(cfg.audience), row.id, team, now,
   )
   return { people, teamName: row.teamName }

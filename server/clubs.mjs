@@ -313,11 +313,11 @@ export function clubMemberCandidates(db, actor, club, input) {
   const email = query.includes('@')
   return db.all(
     `SELECT p.id,p.name FROM people p JOIN identities i ON i.person=p.id
-      WHERE (i.verifiedAt IS NOT NULL OR ?)
+      WHERE (i.verifiedAt IS NOT NULL OR ? OR (? AND i.email=p.id||'@rally.example'))
         AND NOT EXISTS (SELECT 1 FROM club_members m WHERE m.club=? AND m.person=p.id)
         AND ${email ? 'i.email=?' : 'instr(lower(p.name),lower(?))>0'}
       ORDER BY p.name,p.id LIMIT 8`,
-    Number(db.simulated), clubId, query,
+    Number(db.simulated), Number(!!db.inAppOnly), clubId, query,
   )
 }
 
@@ -336,10 +336,11 @@ function requireMemberAccount(db, person) {
     db.one(
       `
     SELECT p.id FROM people p LEFT JOIN identities i ON i.person=p.id
-    WHERE p.id=? AND (i.verifiedAt IS NOT NULL OR ?)
+    WHERE p.id=? AND (i.verifiedAt IS NOT NULL OR ? OR (? AND i.email=p.id||'@rally.example'))
   `,
       person,
       Number(db.simulated),
+      Number(!!db.inAppOnly),
     ),
     'Select a campus account.',
     400,

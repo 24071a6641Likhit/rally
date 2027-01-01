@@ -372,7 +372,7 @@ export function AccountPanel({ logout }: { logout: () => void }) {
         <p>
           {original.email} · {roleName(campusRole)}
         </p>
-        <small>{original.verifiedAt ? 'Email verified' : 'Local sample account'}</small>
+        <small>{original.verifiedAt ? 'Email verified' : 'Sample account'}</small>
       </div>
       <div className="row wraprow">
         <button className="btn secondary" disabled={busy} onClick={logout}>
@@ -404,7 +404,7 @@ export function AccountPanel({ logout }: { logout: () => void }) {
         <h3>Profile details</h3>
         {!original.verifiedAt && !original.phone && (
           <p className="notice">
-            This local sample account was created with only a name and email. Complete the fields
+            This sample account was created with only a name and email. Complete the fields
             below to save your profile.
           </p>
         )}
