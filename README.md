@@ -8,9 +8,31 @@ A Google Form tells a club who signed up. When two events overlap, the venue cha
 
 ## Try the hosted app
 
-Choose **Create account**, enter an email you control and verify the code. Use fictional profile details. You start as a student. Open the challenge above after signing in, review its deadlines and register if enrollment is open. The hosted campus uses real time in India and saves changes. Allow time for the service to wake up.
+To use your own student account, choose **Create account**, enter an email you control and verify the code. Use fictional profile details. You start as a student. Open the challenge above after signing in, review its deadlines and register if enrollment is open. The hosted campus uses real time in India and saves changes. Allow time for the service to wake up.
 
-Club and check-in permissions require an assignment. To try every role without changing shared data, use the local sample below.
+### Live demo accounts
+
+Open [Rally on Render](https://rally-campus-demo.onrender.com/) and choose **Sign in** with any account below. These fictional accounts are shared. Use a separate tab for each role. Changes persist and are visible to other visitors. Use sample data only and leave existing entries and account settings intact.
+
+For a quick walkthrough, open [Campus Ideas Challenge](https://rally-campus-demo.onrender.com/events/campus-ideas-challenge) as **Lia Dey** and look for the Borrow Shelf entry. In another tab, sign in as **Mohan Jain**, switch to Coding Club and open the same event's submissions. For a repeatable check-in exercise, use the [local demo](#run-locally).
+
+| Name | Role and club | Live sign-in email | Live demo password |
+| --- | --- | --- | --- |
+| Dr. A. Mehta | Instructor | `faculty@rally.example` | `2XwQhqAfIURtSpAWq3Eb00QU` |
+| Dr. S. Iyer | Instructor | `math@rally.example` | `BxCF_4FBuZoZld1YWo003YV0` |
+| Mira Das | Organizer · Astronomy Club | `club@rally.example` | `9hadfcTT1y_1tlykwN5xiq7d` |
+| Mohan Jain | Organizer · Coding Club | `code@rally.example` | `iRbLHv6ercFWJ0jhmyd04Z3Z` |
+| Neil Bose | Organizer · Design Club | `art@rally.example` | `gnU_TgP0LdyYiqlaxmaWI7aV` |
+| Om Shah | Organizer · Basketball Club | `sport@rally.example` | `X57UEs3jg1-D1iKF4atUoN1C` |
+| Sara Roy | Organizer · Music Club | `music@rally.example` | `XM5cjtKTvMJKOguFVexuHNtj` |
+| Tia Pillai | Organizer · Photography Club | `photo@rally.example` | `d0T5DFnWY3RRT69ijr8abvKm` |
+| Anika Rao | Student | `anika@rally.example` | `7OYnKu-biKdF3TRzRD2y8XYc` |
+| Arjun Sen | Student | `arjun@rally.example` | `2pZJ0PzzQLmaG_LafadcthSu` |
+| Dev Nair | Student | `dev@rally.example` | `qAduMJMxrgoW_MeAT6aXJy2V` |
+| Isha Patel | Student | `isha@rally.example` | `4ep__6StaWX2H-wIknuZSn-k` |
+| Lia Dey | Student | `lia@rally.example` | `EMsUEvy_JAE45EdjUC7Ceb2c` |
+| Zoe Roy | Student | `zoe@rally.example` | `I19PSugcAlVPWviyTazN6KG7` |
+| Asha Bose | Verifier · Astronomy Club | `gate@rally.example` | `4qYRfrKJVQHp_1oorDSj0TRu` |
 
 ## Follow one event
 
@@ -32,7 +54,7 @@ npm run demo
 
 Open [the sample campus](http://127.0.0.1:4174/) and [Rally Mail](http://127.0.0.1:4174/mail). Use a separate tab per role. The mailbox captures invitations, alerts and verification codes locally. The mailbox and temporary credentials are visible to anyone with access to that local port. Keep it private. Restarting resets this in-memory campus.
 
-### Fictional accounts and passwords
+### Local demo accounts and passwords
 
 These logins work only with **`npm run demo`** at http://127.0.0.1:4174/. No email verification is needed. They do not work on Render or in the development database. The alternative `npm run demo:mail` generates a random password shown under **Demo logins** in Rally Mail.
 
