@@ -49,6 +49,26 @@ test('cold starts restore committed records, conflicts reload, and failed writes
   assert.equal(c.one('SELECT secret FROM config').secret, a.one('SELECT secret FROM config').secret)
 })
 
+test('many session writes preserve the visible snapshot and survive reconstruction', async t => {
+  const remote = backend()
+  const db = await openCloudStore(remote, { initialize: true })
+  t.after(() => db.close())
+  await db.write(() => db.run("INSERT INTO people VALUES('a','Test','Student',NULL)"))
+  await db.write(() => db.run("INSERT INTO identities(person,email,passwordHash,profile,requested,created) VALUES('a','a@example.org','test','{}','Student',0)"))
+  for (let i = 0; i < 100; i++) {
+    await db.write(() => {
+      db.run('DELETE FROM login_sessions')
+      db.run('INSERT INTO login_sessions VALUES(?,?,?,?)', 'session-' + i, 'tab', 'a', Date.now())
+      db.run("UPDATE people SET name=? WHERE id='a'", 'Name ' + i)
+    })
+    assert.equal(db.one('SELECT name FROM people').name, 'Name ' + i)
+    assert.equal(db.one('SELECT digest FROM login_sessions').digest, 'session-' + i)
+  }
+  const reloaded = await openCloudStore(remote)
+  t.after(() => reloaded.close())
+  assert.deepEqual(db.all('SELECT * FROM login_sessions'), reloaded.all('SELECT * FROM login_sessions'))
+})
+
 test('hosted uploads roll back on rejection and a file key alone never gives a student access', async t => {
   const remote = backend()
   const db = await openCloudStore(remote, { initialize: true })

@@ -1,7 +1,6 @@
 // PostgreSQL owns the records. SQLite runs the existing synchronous domain
 // rules in memory. Only committed data is visible while a remote write awaits.
 import { createHash } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
 import { openStore } from './database.mjs'
 import { Problem } from './attendance.mjs'
 
@@ -43,7 +42,7 @@ export function supabase(env = process.env) {
   }
 }
 
-function workingStore(rows, sequences) {
+function workingStore(rows, sequences, readOnly = false) {
   const local = openStore(':memory:', { fixtures: false })
   const { db, all, one } = local
   db.exec('CREATE TABLE cloud_files (key TEXT PRIMARY KEY, size INTEGER NOT NULL, created INTEGER NOT NULL)')
@@ -67,11 +66,17 @@ function workingStore(rows, sequences) {
     }
     db.exec('DELETE FROM sqlite_sequence')
     for (const { name, seq } of sequences) local.run('INSERT INTO sqlite_sequence VALUES(?,?)', name, seq)
-    for (const { sql } of triggers) db.exec(sql)
-    db.exec('PRAGMA foreign_keys=ON')
+    if (!readOnly) {
+      for (const { sql } of triggers) db.exec(sql)
+      db.exec('PRAGMA foreign_keys=ON')
+    }
     if (one('PRAGMA foreign_key_check') || all('SELECT * FROM config').length !== 1 ||
         !one('SELECT secret FROM config WHERE clock IS NULL')?.secret)
       throw Error('Invalid cloud records. Refusing to start.')
+  }
+  if (readOnly) {
+    db.exec('PRAGMA query_only=ON')
+    return db
   }
   db.exec('PRAGMA recursive_triggers=ON; CREATE TEMP TABLE changed (relation TEXT, row_id INTEGER, PRIMARY KEY(relation,row_id))')
   for (const name of tables.keys()) {
@@ -86,10 +91,28 @@ function workingStore(rows, sequences) {
 
 export async function openCloudStore(remote, { initialize = false } = {}) {
   let local, revision = null, writing = false, uploads
-  const committed = new DatabaseSync(':memory:')
-  function publish() {
-    committed.deserialize(local.db.serialize())
-    committed.exec('PRAGMA query_only=ON')
+  let committed
+  // Keep prepared statements on a stable SQLite connection. Apply the same
+  // row delta without replaying triggers or exposing uncommitted changes.
+  function publish(delta, counters) {
+    committed.exec('PRAGMA query_only=OFF; BEGIN')
+    try {
+      for (const { relation, row_id } of delta)
+        committed.prepare('DELETE FROM "' + relation + '" WHERE rowid=?').run(row_id)
+      for (const { relation, row_id, fields } of delta) {
+        if (!fields) continue
+        const cols = Object.keys(fields)
+        committed.prepare('INSERT INTO "' + relation + '"(rowid,"' + cols.join('","') +
+          '") VALUES(?,' + cols.map(() => '?').join(',') + ')').run(row_id, ...Object.values(fields))
+      }
+      committed.exec('DELETE FROM sqlite_sequence')
+      for (const { name, seq } of counters)
+        committed.prepare('INSERT INTO sqlite_sequence VALUES(?,?)').run(name, seq)
+      committed.exec('COMMIT')
+    } finally {
+      if (committed.isTransaction) committed.exec('ROLLBACK')
+      committed.exec('PRAGMA query_only=ON')
+    }
   }
   async function refresh() {
     const head = await remote.exchange({ op: 'read', expected: revision })
@@ -107,9 +130,11 @@ export async function openCloudStore(remote, { initialize = false } = {}) {
       return refresh()
     }
     const loaded = workingStore(head.rows, head.sequences)
+    const view = workingStore(head.rows, head.sequences, true)
     local?.db.close()
+    committed?.close()
     local = loaded
-    publish()
+    committed = view
     revision = head.revision
   }
   await refresh()
@@ -159,8 +184,8 @@ export async function openCloudStore(remote, { initialize = false } = {}) {
         }
         if (one('PRAGMA foreign_key_check')) throw Error('Invalid relational change.')
         for (const { key, bytes, mime } of uploads) await remote.put(key, bytes, mime)
-        const result = await remote.exchange({ op: 'write', expected: revision, delta,
-          counters: all('SELECT * FROM sqlite_sequence') })
+        const counters = all('SELECT * FROM sqlite_sequence')
+        const result = await remote.exchange({ op: 'write', expected: revision, delta, counters })
         if (result.conflict) {
           db.exec('ROLLBACK')
           await refresh()
@@ -168,7 +193,7 @@ export async function openCloudStore(remote, { initialize = false } = {}) {
         }
         if (result.revision !== revision + 1) throw unavailable()
         db.exec('DELETE FROM changed; COMMIT')
-        publish()
+        publish(delta, counters)
         revision = result.revision
         return value
       } catch (err) {
